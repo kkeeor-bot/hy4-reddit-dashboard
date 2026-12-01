@@ -18,7 +18,7 @@
     <h1>数据更新后台</h1>
     <span style="margin-left:auto"><a class="btn-ghost" href="index.html">← 返回看板</a></span>
   </div>
-  <p class="admin-lead">上传新版 Excel → 自动解析 → 重新加密 → 发布到 GitHub。看板会自动读取最新数据，无需改动任何代码。</p>
+  <p class="admin-lead">整批更新：上传新版 Excel → 自动解析。个别数字写错：直接在「逐条校正」里点单元格改。改完发布，看板自动同步，无需改动代码。</p>
 
   <!-- STEP 1 -->
   <div class="admin-card">
@@ -52,10 +52,13 @@
       <button id="applyJsonBtn" class="btn">应用编辑框 JSON</button>
     </div>
 
-    <div class="field" style="margin-top:18px">
-      <label>高级：直接编辑数据 JSON <span class="tip">（可手工修正产品、留存状态或 KPI 拆解）</span></label>
-      <textarea id="jsonEditor" spellcheck="false" placeholder="点击「载入当前 JSON 到编辑框」查看完整数据结构"></textarea>
-    </div>
+    <details class="advanced">
+      <summary>高级：直接编辑完整数据 JSON（一般不需要）</summary>
+      <div class="field">
+        <label>数据 JSON <span class="tip">（批量改字段 / 调整 KPI 拆解时使用；改完点「应用编辑框 JSON」）</span></label>
+        <textarea id="jsonEditor" spellcheck="false" placeholder="点击「载入当前 JSON 到编辑框」查看完整数据结构"></textarea>
+      </div>
+    </details>
 
     <div class="row-2" style="margin-top:6px">
       <div class="field"><label>发帖总 KPI（条）</label><input id="kpiPosts" type="number" min="0"></div>
@@ -77,9 +80,47 @@
     </div>
   </div>
 
-  <!-- STEP 3 -->
+  <!-- STEP 3 : inline correction -->
+  <div class="admin-card" id="stepCorrect" hidden>
+    <h2><span class="step-num">3</span> 逐条校正数据 <span style="font-size:11px;color:var(--muted);font-weight:400">（可选 · 个别记录写错时用）</span></h2>
+    <p class="desc">直接点表格里的单元格修改，改完立刻联动上方预览数字。校正过的行会标黄；下次上传新 Excel 时这些修正会自动回填，不会被覆盖。</p>
+    <div class="edit-toolbar">
+      <select id="eProduct"><option value="">全部产品</option></select>
+      <select id="eType"><option value="">全部形式</option><option value="post">发帖</option><option value="comment">评论</option></select>
+      <select id="eRet"><option value="">全部留存状态</option><option value="retained">已留存7天</option><option value="pending">未满7天</option><option value="deleted">已被删</option></select>
+      <select id="eOnly"><option value="">全部记录</option><option value="edited">仅看已校正</option></select>
+      <input id="eSearch" type="search" placeholder="搜索标题 / 版块…">
+      <span class="count" id="eCount"></span>
+    </div>
+    <div class="edit-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th class="left">状态</th><th class="left">发布日期</th><th class="left">产品</th><th class="left">形式</th>
+            <th class="left">标题 / 内容摘要</th><th class="left">Subreddit</th>
+            <th class="left">进度</th><th class="left">留存状态</th>
+            <th class="left">曝光</th><th class="left">Upvotes</th><th class="left">评论数</th>
+            <th class="left">内容链接</th><th class="left">原帖链接</th><th class="left">操作</th>
+          </tr>
+        </thead>
+        <tbody id="editBody"></tbody>
+      </table>
+    </div>
+    <div class="btn-row">
+      <button id="eAddBtn" class="btn">＋ 新增一条记录</button>
+      <button id="eMoreBtn" class="btn">加载更多</button>
+      <button id="eClearBtn" class="btn">清除校正记录</button>
+    </div>
+    <div id="editMsg" class="msg info"></div>
+    <p class="correction-note">
+      空值输入 <b>留空</b> 代表「未采集」，不要填 0；曝光只有发帖有，评论行留空即可。<br>
+      改错了直接再改回来即可；删除记录请谨慎，发布后才会生效。
+    </p>
+  </div>
+
+  <!-- STEP 4 -->
   <div class="admin-card" id="step3" hidden>
-    <h2><span class="step-num">3</span> 加密与发布</h2>
+    <h2><span class="step-num">4</span> 加密与发布</h2>
     <p class="desc">发布后 GitHub Pages 会在约 30–60 秒内重新构建；看板打开 / 刷新 / 每 2 分钟自动同步最新数据。</p>
 
     <div class="field">
@@ -107,8 +148,8 @@
   </div>
 
   <div class="foot" style="margin-top:20px">
-    <b>工作流程：</b>在原 Excel 模板中追加 / 修改数据行 → 保存 → 回到本页上传 → 核对预览数字 → 发布 → 看板自动更新。<br>
-    <b>注意：</b>Excel 中「Posts」「Comments」两个区块的标题行请保留，新增数据行直接插入各自区块内即可；「已审核」不计入实际发布；曝光空值代表未采集，不会被当作 0。
+    <b>两种更正方式：</b>① 整批数据变化 → 改 Excel 后在第 2 步重新上传；② 个别数字 / 状态写错 → 在第 3 步逐条校正表格里直接改。两者可以叠加，逐条校正会自动回填到新版 Excel 解析结果上。<br>
+    <b>注意：</b>Excel 中「Posts」「Comments」两个区块的标题行请保留，新增数据行直接插入各自区块内即可；「已审核」不计入实际发布；曝光空值代表未采集，不会被当作 0；所有改动都要点第 4 步「发布」才会上线。
   </div>
 </div>
 

@@ -2,15 +2,141 @@
 (function () {
   'use strict';
   var P = window.HY4Pipeline;
-  var state = { unlocked: false, ds: null, keyBytes: null, saltBytes: null, blob: '', kpiDirty: false };
+  var state = {
+    unlocked: false, ds: null, keyBytes: null, saltBytes: null, blob: '',
+    kpiDirty: false, keyById: {}, editLimit: 20
+  };
   var $ = function (id) { return document.getElementById(id); };
-
+  function esc(s) {
+    return String(s === null || s === undefined ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
   function msg(id, text, cls) { var e = $(id); e.textContent = text; e.className = 'msg ' + (cls || 'info'); }
   function toast(t) {
     var e = $('toast'); e.textContent = t; e.classList.add('show');
     clearTimeout(e._t); e._t = setTimeout(function () { e.classList.remove('show'); }, 2800);
   }
   function fmt(n) { return (n === null || n === undefined || !isFinite(n)) ? '—' : Number(n).toLocaleString('en-US'); }
+
+  /* ---------- manual correction layer ----------
+   * Corrections are stored in meta.corrections and re-applied whenever a new
+   * Excel file is parsed, so a fixed cell is never silently overwritten.
+   * key = contentType + normalized original title (stable across re-parsing).
+   */
+  var PRODUCT_OPTS = [
+    ['hy4_ga', 'Hy4 正式版'], ['hy4_flash', 'Hy4 Flash'], ['workbuddy', 'WorkBuddy'],
+    ['ama', 'AMA'], ['ama_preheat', 'AMA 预热'], ['other', '其他']
+  ];
+  var STATUS_OPTS = [['published', '已发布'], ['in_review', '已审核'], ['draft', '草稿']];
+  var RET_OPTS = [['retained', '已留存7天'], ['pending', '未满7天'], ['deleted', '已被删']];
+  var FIELD_LABEL = {
+    productId: '产品', title: '标题', subreddit: '版块', status: '进度',
+    retention: '留存状态', publishDate: '发布日期', impressions: '曝光',
+    upvotes: 'Upvotes', commentsReceived: '评论数', contentUrl: '内容链接', parentUrl: '原帖链接'
+  };
+
+  function normKey(r) {
+    var base = String(r.title || r.body || '').toLowerCase()
+      .replace(/[^a-z0-9\u4e00-\u9fa5]/g, '').slice(0, 70);
+    if (!base) base = 'row' + (r.source && r.source.row || 0) + '_' + (r.publishDate || '') + '_' + (r.subreddit || '');
+    return (r.contentType || '') + '|' + base;
+  }
+  function buildKeyIndex() {
+    state.keyById = {};
+    (state.ds.records || []).forEach(function (r) { state.keyById[r.id] = normKey(r); });
+  }
+  function corrections() {
+    if (!state.ds.meta) state.ds.meta = {};
+    if (!Array.isArray(state.ds.meta.corrections)) state.ds.meta.corrections = [];
+    return state.ds.meta.corrections;
+  }
+  function correctionsMap() {
+    var m = {}; corrections().forEach(function (c) { m[c.key] = c; }); return m;
+  }
+  function toNumOrNull(v) {
+    if (v === '' || v === null || v === undefined) return null;
+    var n = Number(String(v).replace(/[,，\s]/g, ''));
+    return isFinite(n) ? n : null;
+  }
+  function readField(rec, field) {
+    switch (field) {
+      case 'productId': return rec.productId;
+      case 'title': return rec.title || '';
+      case 'subreddit': return rec.subreddit || '';
+      case 'status': return rec.status;
+      case 'retention': return rec.retention;
+      case 'publishDate': return rec.publishDate || '';
+      case 'impressions': return rec.metrics && rec.metrics.impressions !== null && rec.metrics.impressions !== undefined ? rec.metrics.impressions : '';
+      case 'upvotes': return rec.metrics && rec.metrics.upvotes !== null && rec.metrics.upvotes !== undefined ? rec.metrics.upvotes : '';
+      case 'commentsReceived': return rec.metrics && rec.metrics.commentsReceived !== null && rec.metrics.commentsReceived !== undefined ? rec.metrics.commentsReceived : '';
+      case 'contentUrl': return rec.contentType === 'post' ? (rec.urls && rec.urls.content || '') : (rec.urls && rec.urls.comment || '');
+      case 'parentUrl': return rec.urls && rec.urls.parent || '';
+      default: return '';
+    }
+  }
+  function writeField(rec, field, raw) {
+    if (!rec.metrics) rec.metrics = { upvotes: null, commentsReceived: null, impressions: null };
+    if (!rec.urls) rec.urls = { content: '', parent: '', comment: '' };
+    switch (field) {
+      case 'productId':
+        rec.productId = raw;
+        PRODUCT_OPTS.forEach(function (o) { if (o[0] === raw) rec.productRaw = o[1]; });
+        break;
+      case 'title':
+        rec.title = String(raw || '');
+        if (rec.contentType === 'comment') rec.body = String(raw || '');
+        break;
+      case 'subreddit': rec.subreddit = String(raw || ''); break;
+      case 'status': rec.status = raw; break;
+      case 'retention': rec.retention = raw; break;
+      case 'publishDate': rec.publishDate = raw || null; break;
+      case 'impressions': rec.metrics.impressions = toNumOrNull(raw); break;
+      case 'upvotes': rec.metrics.upvotes = toNumOrNull(raw); break;
+      case 'commentsReceived': rec.metrics.commentsReceived = toNumOrNull(raw); break;
+      case 'contentUrl':
+        if (rec.contentType === 'post') rec.urls.content = String(raw || '');
+        else { rec.urls.comment = String(raw || ''); rec.urls.content = String(raw || ''); }
+        break;
+      case 'parentUrl': rec.urls.parent = String(raw || ''); break;
+    }
+  }
+  function applyFields(rec, fields) {
+    Object.keys(fields || {}).forEach(function (f) { writeField(rec, f, fields[f]); });
+  }
+  function saveCorrection(rec, field, raw) {
+    var key = state.keyById[rec.id] || normKey(rec);
+    var list = corrections(), item = null;
+    for (var i = 0; i < list.length; i++) { if (list[i].key === key && !list[i].deleted) { item = list[i]; break; } }
+    if (!item) { item = { key: key, fields: {} }; list.push(item); }
+    item.fields[field] = raw;
+    if (item.isNew && item.record) writeField(item.record, field, raw);
+  }
+  function reapplyCorrections(newDs, list) {
+    if (!list || !list.length) return 0;
+    newDs.meta = newDs.meta || {};
+    newDs.meta.corrections = JSON.parse(JSON.stringify(list));
+    var applied = 0;
+    list.forEach(function (c) {
+      if (c.deleted) {
+        var before = newDs.records.length;
+        newDs.records = newDs.records.filter(function (r) { return normKey(r) !== c.key; });
+        if (newDs.records.length < before) applied++;
+        return;
+      }
+      var target = null;
+      for (var i = 0; i < newDs.records.length; i++) {
+        if (normKey(newDs.records[i]) === c.key) { target = newDs.records[i]; break; }
+      }
+      if (!target && c.isNew && c.record) {
+        var dup = newDs.records.some(function (r) { return normKey(r) === c.key; });
+        if (!dup) { newDs.records.unshift(JSON.parse(JSON.stringify(c.record))); applied++; }
+        return;
+      }
+      if (target && c.fields) { applyFields(target, c.fields); applied++; }
+    });
+    return applied;
+  }
 
   async function fetchBlob() {
     var r = await fetch('data.enc?v=' + Date.now(), { cache: 'no-store' });
@@ -32,10 +158,13 @@
       state.keyBytes = P.helpers.b64ToBytes(res.keyB64);
       state.saltBytes = P.parseBlob(blob).salt;
       state.unlocked = true;
-      $('step2').hidden = false; $('step3').hidden = false;
+      $('step2').hidden = false; $('stepCorrect').hidden = false; $('step3').hidden = false;
       msg('unlockMsg', '✓ 解锁成功，已载入 ' + state.ds.records.length + ' 条记录', 'ok');
+      initEditFilters();
+      buildKeyIndex();
       fillKpiInputs();
       preview();
+      renderEditTable();
     } catch (e) {
       msg('unlockMsg', '✗ ' + (e.message || '解锁失败'), 'err');
     }
@@ -66,10 +195,13 @@
 
   function setDataset(ds, note) {
     applyKpiFromInputs(ds);
+    if (!ds.meta) ds.meta = {};
     ds.meta.generated_at = new Date().toISOString();
     ds.meta.data_as_of = new Date().toISOString().slice(0, 10);
     state.ds = ds;
+    buildKeyIndex();
     preview();
+    renderEditTable();
     msg('dataMsg', '✓ ' + note, 'ok');
   }
 
@@ -81,10 +213,13 @@
       var wb = XLSX.read(buf, { type: 'array', cellDates: false });
       var ds = P.parseWorkbook(wb, { sourceName: file.name });
       if (!ds.records.length) throw new Error('未识别到任何发布记录，请检查模板结构');
+      var oldCorr = (state.ds && state.ds.meta && state.ds.meta.corrections) || [];
+      var nBack = reapplyCorrections(ds, oldCorr);
       setDataset(ds, '解析完成：' + ds.records.length + ' 条记录（发帖 ' +
         ds.records.filter(function (r) { return r.contentType === 'post'; }).length + ' / 评论 ' +
         ds.records.filter(function (r) { return r.contentType === 'comment'; }).length + '），删帖追踪 ' +
-        ds.deletedTracker.length + ' 条。请核对下方预览数字。');
+        ds.deletedTracker.length + ' 条' +
+        (nBack ? '，已自动回填 ' + nBack + ' 条先前的手工校正' : '') + '。请核对下方预览数字。');
     } catch (e) {
       msg('dataMsg', '✗ 解析失败：' + (e.message || e), 'err');
     }
@@ -115,6 +250,7 @@
     applyKpiFromInputs(ds);
     state.ds = ds;
     preview();
+    renderEditTable();
     msg('dataMsg', '✓ KPI 目标已更新（发布后生效）', 'ok');
   }
 
@@ -130,6 +266,136 @@
     $('sRet').textContent = fmt(t.retained);
     $('sDel').textContent = fmt(t.deleted);
     $('sImp').textContent = fmt(t.impressionsRetained);
+  }
+
+  /* ---------- inline record editor ---------- */
+  function initEditFilters() {
+    $('eProduct').innerHTML = '<option value="">全部产品</option>' +
+      PRODUCT_OPTS.map(function (o) { return '<option value="' + o[0] + '">' + esc(o[1]) + '</option>'; }).join('');
+  }
+  function filteredEdit() {
+    var fp = $('eProduct').value, ft = $('eType').value, fr = $('eRet').value,
+        only = $('eOnly').value, q = $('eSearch').value.trim().toLowerCase();
+    var cm = correctionsMap();
+    return (state.ds.records || []).filter(function (r) {
+      if (fp && r.productId !== fp) return false;
+      if (ft && r.contentType !== ft) return false;
+      if (fr && r.retention !== fr) return false;
+      if (only === 'edited' && !cm[state.keyById[r.id] || normKey(r)]) return false;
+      if (q && (String(r.title || '') + ' ' + String(r.subreddit || '')).toLowerCase().indexOf(q) < 0) return false;
+      return true;
+    }).sort(function (a, b) {
+      return (b.publishDate || '').localeCompare(a.publishDate || '');
+    });
+  }
+  function selectHtml(field, value, opts) {
+    return '<select class="cell-select" data-field="' + field + '">' +
+      opts.map(function (o) {
+        return '<option value="' + o[0] + '"' + (String(value) === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
+      }).join('') + '</select>';
+  }
+  function inputHtml(field, value, cls) {
+    return '<input class="cell-input ' + cls + '" data-field="' + field + '" value="' + esc(value) + '">';
+  }
+  function renderEditTable() {
+    if (!state.ds) return;
+    var list = filteredEdit(), cm = correctionsMap();
+    var shown = list.slice(0, state.editLimit);
+    $('eCount').textContent = '匹配 ' + list.length + ' 条 · 显示 ' + shown.length +
+      ' 条 · 校正记录 ' + Object.keys(cm).length + ' 条';
+    $('eMoreBtn').hidden = list.length <= state.editLimit;
+    if (!shown.length) {
+      $('editBody').innerHTML = '<tr><td colspan="14" class="empty">没有匹配的记录</td></tr>';
+      return;
+    }
+    $('editBody').innerHTML = shown.map(function (r) {
+      var key = state.keyById[r.id] || normKey(r), c = cm[key];
+      var isNew = !!(c && c.isNew);
+      var badge = c
+        ? '<span class="badge manual">' + (isNew ? '新增' : '已校正') + '</span>'
+        : '<span class="num-dim" style="font-size:10.5px">原始</span>';
+      return '<tr class="' + (c ? 'edited ' : '') + (isNew ? 'is-new' : '') + '" data-id="' + esc(r.id) + '">' +
+        '<td class="left">' + badge + '</td>' +
+        '<td>' + inputHtml('publishDate', readField(r, 'publishDate'), 'date') + '</td>' +
+        '<td>' + selectHtml('productId', readField(r, 'productId'), PRODUCT_OPTS) + '</td>' +
+        '<td class="left"><span class="type-tag ' + r.contentType + '">' + (r.contentType === 'post' ? '发帖' : '评论') + '</span></td>' +
+        '<td>' + inputHtml('title', readField(r, 'title'), 'title') + '</td>' +
+        '<td>' + inputHtml('subreddit', readField(r, 'subreddit'), '') + '</td>' +
+        '<td>' + selectHtml('status', readField(r, 'status'), STATUS_OPTS) + '</td>' +
+        '<td>' + selectHtml('retention', readField(r, 'retention'), RET_OPTS) + '</td>' +
+        '<td>' + inputHtml('impressions', readField(r, 'impressions'), 'num') + '</td>' +
+        '<td>' + inputHtml('upvotes', readField(r, 'upvotes'), 'num') + '</td>' +
+        '<td>' + inputHtml('commentsReceived', readField(r, 'commentsReceived'), 'num') + '</td>' +
+        '<td>' + inputHtml('contentUrl', readField(r, 'contentUrl'), 'url') + '</td>' +
+        '<td>' + inputHtml('parentUrl', readField(r, 'parentUrl'), 'url') + '</td>' +
+        '<td class="left"><button class="row-del" data-del="1" title="删除这条记录">✕</button></td>' +
+      '</tr>';
+    }).join('');
+  }
+  function findRecord(id) {
+    for (var i = 0; i < state.ds.records.length; i++) {
+      if (state.ds.records[i].id === id) return state.ds.records[i];
+    }
+    return null;
+  }
+  function onEditChange(e) {
+    var el = e.target;
+    if (!el.dataset || !el.dataset.field) return;
+    var tr = el.closest('tr'); if (!tr) return;
+    var rec = findRecord(tr.dataset.id); if (!rec) return;
+    var field = el.dataset.field, val = el.value;
+    writeField(rec, field, val);
+    saveCorrection(rec, field, val);
+    preview();
+    var sc = document.querySelector('.edit-scroll'), top = sc ? sc.scrollTop : 0;
+    renderEditTable();
+    if (sc) sc.scrollTop = top;
+    msg('editMsg', '✓ 已修改「' + (FIELD_LABEL[field] || field) + '」，上方预览数字已联动。发布后才会上线。', 'ok');
+  }
+  function onEditClick(e) {
+    var btn = e.target.closest ? e.target.closest('[data-del]') : null;
+    if (!btn) return;
+    if (btn.dataset.armed === '1') { deleteRecord(btn); return; }
+    btn.dataset.armed = '1'; btn.textContent = '确认?'; btn.style.color = 'var(--red)';
+    clearTimeout(btn._t);
+    btn._t = setTimeout(function () {
+      btn.dataset.armed = ''; btn.textContent = '✕'; btn.style.color = '';
+    }, 4000);
+  }
+  function deleteRecord(btn) {
+    var tr = btn.closest('tr'), id = tr.dataset.id;
+    var rec = findRecord(id); if (!rec) return;
+    var key = state.keyById[id] || normKey(rec);
+    var list = corrections().filter(function (c) { return !(c.isNew && c.key === key); });
+    list.push({ key: key, deleted: true });
+    state.ds.meta.corrections = list;
+    state.ds.records = state.ds.records.filter(function (r) { return r.id !== id; });
+    delete state.keyById[id];
+    preview(); renderEditTable();
+    msg('editMsg', '已删除一条记录（下次上传 Excel 也会保持删除）。发布后生效。', 'ok');
+  }
+  function addRecord() {
+    var id = 'M' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    var rec = {
+      id: id, contentType: 'post', productId: 'hy4_ga', productRaw: 'Hy4 正式版',
+      title: '（新增记录 - 请填写标题）', body: '', subreddit: '', status: 'published',
+      reviewDate: null, publishDate: new Date().toISOString().slice(0, 10),
+      urls: { content: '', parent: '', comment: '' },
+      metrics: { upvotes: null, commentsReceived: null, impressions: null },
+      retention: 'pending', source: { sheet: 'manual', row: 0, block: 'Manual' }
+    };
+    state.ds.records.unshift(rec);
+    var key = normKey(rec); state.keyById[id] = key;
+    corrections().push({ key: key, isNew: true, fields: {}, record: JSON.parse(JSON.stringify(rec)) });
+    ['eProduct', 'eType', 'eRet', 'eOnly', 'eSearch'].forEach(function (i) { $(i).value = ''; });
+    state.editLimit = Math.max(state.editLimit, 20);
+    preview(); renderEditTable();
+    msg('editMsg', '✓ 已新增一条空白发帖记录，请在上表中填写标题、版块、留存状态与曝光。', 'ok');
+  }
+  function clearCorrections() {
+    state.ds.meta.corrections = [];
+    preview(); renderEditTable();
+    msg('editMsg', '已清除校正记录：当前显示的数据不变，但下次上传新 Excel 时不再回填这些手工修正。', 'info');
   }
 
   /* mark KPI inputs as user-edited */
@@ -240,6 +506,15 @@
     ['kpiPosts', 'kpiComments', 'kpiImpMin', 'kpiImpMax'].forEach(function (id) {
       $(id).addEventListener('input', markDirty);
     });
+    ['eProduct', 'eType', 'eRet', 'eOnly'].forEach(function (id) {
+      $(id).addEventListener('change', function () { state.editLimit = 20; renderEditTable(); });
+    });
+    $('eSearch').addEventListener('input', function () { state.editLimit = 20; renderEditTable(); });
+    $('eMoreBtn').addEventListener('click', function () { state.editLimit += 20; renderEditTable(); });
+    $('editBody').addEventListener('change', onEditChange);
+    $('editBody').addEventListener('click', onEditClick);
+    $('eAddBtn').addEventListener('click', addRecord);
+    $('eClearBtn').addEventListener('click', clearCorrections);
     $('publishBtn').addEventListener('click', publish);
     $('downloadBtn').addEventListener('click', downloadOnly);
   });

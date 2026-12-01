@@ -148,7 +148,18 @@
     function hmap(hr) {
       return {
         product:  findCol(sheet, hr, maxC, function (s) { return s === '产品'; }),
-        title:    findCol(sheet, hr, maxC, function (s) { return /Post\s*标题|评论具体内容|标题|内容/i.test(s); }),
+        /* Prefer exact column names. Block banners (col B) contain 内容 / Comments
+         * and must never be mistaken for the title column. */
+        title: (function () {
+          var exact = findCol(sheet, hr, maxC, function (s) {
+            return /^Post\s*标题$/i.test(s) || /^评论具体内容$/i.test(s) || /^标题$/i.test(s);
+          });
+          if (exact >= 0) return exact;
+          var loose = findCol(sheet, hr, maxC, function (s) {
+            return /标题|内容/i.test(s) && !/Posts|Comments|发帖内容|热帖评论/i.test(s);
+          });
+          return loose;
+        })(),
         status:   findCol(sheet, hr, maxC, function (s) { return /^进度$|状态/i.test(s); }),
         url:      findCol(sheet, hr, maxC, function (s) { return /发布链接|^链接$|原帖链接/i.test(s); }),
         sub:      findCol(sheet, hr, maxC, function (s) { return /subreddit/i.test(s); }),
