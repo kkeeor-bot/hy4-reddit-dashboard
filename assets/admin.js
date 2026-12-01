@@ -183,20 +183,37 @@
 
   /* Flexible per-product sub-targets. They are only an internal allocation:
    * they may be changed freely and need not add up to the fixed overall target. */
+  function currentFeatured() {
+    var f = state.ds && state.ds.kpi && state.ds.kpi.featured;
+    return Array.isArray(f) ? f.slice() : P.FEATURED_PRODUCTS.slice();
+  }
+  function collectFeatured() {
+    var boxes = document.querySelectorAll('.featured-input');
+    if (!boxes.length) return null;
+    var out = [];
+    Array.prototype.forEach.call(boxes, function (b) {
+      if (b.checked) out.push(b.getAttribute('data-pid'));
+    });
+    return out;
+  }
   function renderSubTargets() {
     var map = {}, labels = {};
     ((state.ds && state.ds.kpi && state.ds.kpi.byProduct) || []).forEach(function (k) {
       map[k.productId] = k; labels[k.productId] = k.label;
     });
+    var featured = currentFeatured();
     $('subTargetBody').innerHTML = P.PRODUCTS.map(function (p) {
       var k = map[p.id] || {};
       var pv = (k.posts === null || k.posts === undefined) ? '' : k.posts;
       var cv = (k.comments === null || k.comments === undefined) ? '' : k.comments;
+      var on = featured.indexOf(p.id) >= 0;
       return '<tr' + (map[p.id] ? '' : ' class="sub-empty"') + '>' +
         '<td class="left"><span class="prod-cell"><span class="dot" style="background:' + p.color + '"></span>' +
         esc(p.name) + '</span></td>' +
         '<td><input class="sub-input" type="number" min="0" data-pid="' + p.id + '" data-kind="posts" value="' + pv + '" placeholder="—"></td>' +
         '<td><input class="sub-input" type="number" min="0" data-pid="' + p.id + '" data-kind="comments" value="' + cv + '" placeholder="—"></td>' +
+        '<td><label class="featured-check"><input class="featured-input" type="checkbox" data-pid="' + p.id + '"' +
+          (on ? ' checked' : '') + '><span>' + (on ? '显示' : '收起') + '</span></label></td>' +
         '</tr>';
     }).join('');
     updateSubNote();
@@ -215,10 +232,12 @@
       return label + ' ' + (d > 0 ? '+' : '') + d + (d > 0 ? ' 未分配额度' : ' 超额分配');
     }
     var diffs = [diffText(dp, '发帖'), diffText(dc, '评论')].filter(Boolean);
+    var nChecked = document.querySelectorAll('.featured-input:checked').length;
     $('subTargetNote').innerHTML = '小项合计：发帖 <b>' + fmt(ps) + '</b> 篇 / 评论 <b>' + fmt(cs) + '</b> 条' +
       ' · 全项目总目标：发帖 <b>' + fmt(tp) + '</b> / 评论 <b>' + fmt(tc) + '</b>' +
       (diffs.length ? ' · <b>差额</b> ' + diffs.join(' / ') + '（不影响总目标，看板达成率按总目标计算）'
-        : ' · 当前小项与总目标一致');
+        : ' · 当前小项与总目标一致') +
+      ' · 单独进度卡 <b>' + nChecked + '</b> 个产品（未勾选的在表格与留存图中默认收起，数据不删除）';
   }
 
   /* ---------- step 2 : load data ---------- */
@@ -251,11 +270,17 @@
       });
       ds.kpi.byProduct = byP;
     }
+    var featured = collectFeatured();
+    if (featured) ds.kpi.featured = featured;
     return ds;
   }
 
   function setDataset(ds, note) {
+    /* checkbox state and KPI inputs survive a fresh Excel upload */
+    var featured = collectFeatured() || currentFeatured();
     applyKpiFromInputs(ds);
+    if (!ds.kpi) ds.kpi = { total: {}, byProduct: [], monthlyComments: [] };
+    ds.kpi.featured = featured;
     if (!ds.meta) ds.meta = {};
     ds.meta.generated_at = new Date().toISOString();
     ds.meta.data_as_of = new Date().toISOString().slice(0, 10);
@@ -314,7 +339,7 @@
     preview();
     renderEditTable();
     updateSubNote();
-    msg('dataMsg', '✓ 总目标、共用曝光目标与分产品小项目标已更新（发布后生效）', 'ok');
+    msg('dataMsg', '✓ 总目标、共用曝光目标、分产品小项目标与单独进度卡设置已更新（发布后生效）', 'ok');
   }
 
   function keepData() {
@@ -578,6 +603,12 @@
     });
     $('subTargetBody').addEventListener('input', function (e) {
       if (!e.target.classList.contains('sub-input')) return;
+      markDirty(); updateSubNote();
+    });
+    $('subTargetBody').addEventListener('change', function (e) {
+      if (!e.target.classList.contains('featured-input')) return;
+      var s = e.target.parentNode.querySelector('span');
+      if (s) s.textContent = e.target.checked ? '显示' : '收起';
       markDirty(); updateSubNote();
     });
     Array.prototype.forEach.call(document.querySelectorAll('.edit-tab'), function (b) {

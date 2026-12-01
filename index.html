@@ -59,8 +59,19 @@
 
     <section class="section">
       <div class="section-head">
+        <h2>主力产品进度 · 单独看</h2>
+        <span class="hint">每个产品独立一块，块内 Post 与 Comment 上下完全分开；AMA 量级小且已结束投放，不单独出块</span>
+        <span class="spacer"></span>
+        <button id="legacyToggle" class="toggle-btn" type="button" aria-pressed="false">＋ 在表格中显示 AMA 等历史产品</button>
+      </div>
+      <div class="pcard-grid" id="productGrid"></div>
+      <p class="type-note" id="productCardNote" style="margin-top:10px"></p>
+    </section>
+
+    <section class="section">
+      <div class="section-head">
         <h2>分产品达成明细</h2>
-        <span class="hint">两张表完全独立：上表只看发帖、下表只看评论，不做合并合计</span>
+        <span class="hint">两张表完全独立：上表只看发帖、下表只看评论，不做合并合计；默认只列主力产品</span>
       </div>
 
       <div class="type-title"><span class="pill post">📝 Post · 发帖</span>按产品拆解</div>
@@ -102,7 +113,7 @@
     <section class="section">
       <div class="section-head">
         <h2>投放健康度 · 分开看</h2>
-        <span class="hint">留存结构按内容形式拆成两张图，发布节奏按周并列对比</span>
+        <span class="hint">留存结构按内容形式拆成两张图，发布节奏按周并列对比；默认只列主力产品</span>
       </div>
       <div class="two-col health">
         <div class="panel panel-pad">

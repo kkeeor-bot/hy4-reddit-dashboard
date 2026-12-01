@@ -13,7 +13,7 @@
   var SESSION_KEY = 'hy4_dash_key';
   var SESSION_SALT = 'hy4_dash_salt';
   var DATA_URL = 'data.enc';
-  var state = { ds: null, agg: null, keyBytes: null, blob: '', detailLimit: 25, detailType: 'post' };
+  var state = { ds: null, agg: null, keyBytes: null, blob: '', detailLimit: 25, detailType: 'post', showLegacy: false };
 
   var $ = function (id) { return document.getElementById(id); };
   function esc(s) {
@@ -41,6 +41,15 @@
   function toast(msg) {
     var t = $('toast'); t.textContent = msg; t.classList.add('show');
     clearTimeout(t._timer); t._timer = setTimeout(function () { t.classList.remove('show'); }, 2600);
+  }
+  /* Which products get a standalone progress card. Configurable in the admin
+   * console via kpi.featured; falls back to the three main products. */
+  function featuredIds() {
+    var f = state.ds && state.ds.kpi && state.ds.kpi.featured;
+    return Array.isArray(f) ? f : P.FEATURED_PRODUCTS.slice();
+  }
+  function isVisibleProduct(pid) {
+    return state.showLegacy || featuredIds().indexOf(pid) >= 0;
   }
   function safeHref(u) { return /^https?:\/\//i.test(u || '') ? esc(u) : ''; }
   function extLink(u, label) {
@@ -159,6 +168,7 @@
     $('subTitle').textContent = 'Tencent · Reddit · ' + (ds.meta.project || 'Hy4 UGC');
     renderScope(state.agg.totals);
     renderGoals(state.agg.totals);
+    renderProductCards(state.agg);
     renderTypeTable('post', state.agg);
     renderTypeTable('comment', state.agg);
     renderRetentionBars('post', state.agg);
@@ -246,10 +256,77 @@
     }).length;
   }
 
+  /* ---------- featured product progress cards ---------- */
+  function pmetric(k, v, cls) {
+    return '<div><span class="k">' + k + '</span><b class="' + (cls || '') + '">' + v + '</b></div>';
+  }
+
+  function pcardBlock(r, type, totalTarget) {
+    var isPost = type === 'post', unit = isPost ? '篇' : '条';
+    var hasTarget = r.target !== null && r.target !== undefined && Number(r.target) > 0;
+    var target = hasTarget ? Number(r.target) : null;
+    var ratio = hasTarget ? Math.min(1, r.actual / target)
+      : (totalTarget ? Math.min(1, r.actual / totalTarget) : 0);
+    var share = totalTarget ? r.actual / totalTarget : null;
+    var rate = hasTarget
+      ? '<span class="rate" style="color:' + rateColor(r.completionRate) + '">' + pct(r.completionRate, 0) + '</span>'
+      : '<span class="rate muted">未设目标</span>';
+    var note = hasTarget
+      ? '按小项目标 ' + fmt(target) + ' ' + unit + ' 计算达成率'
+      : '未分配小项目标 · 发布量占全项目总目标 ' + fmt(totalTarget) + ' ' + unit +
+        ' 的 <b>' + pct(share, 0) + '</b>，进度条按此比例显示（非达成率）';
+    var metrics =
+      pmetric('已留存 7 天', fmt(r.retained), 'g') +
+      pmetric('留存率', pct(r.retentionRate, 1)) +
+      pmetric('未满 7 天', fmt(r.pending), 'a') +
+      pmetric('已被删', fmt(r.deleted), 'r') +
+      (isPost
+        ? '<div class="wide"><span class="k">留存帖曝光 · 仅 Post</span><b>' +
+            (r.impressionsRetained ? fmt(r.impressionsRetained) : '—') + '</b></div>'
+        : '<div class="wide note"><span class="k">评论无曝光数据，不参与曝光目标计算</span></div>');
+    return '<div class="pblock ' + type + '">' +
+      '<div class="pblock-head"><span class="tag">' +
+        (isPost ? '📝 Post · 发帖' : '💬 Comment · 评论') + '</span>' +
+        '<span class="target">小项目标 ' + (hasTarget ? fmt(target) + ' ' + unit : '未设置') + '</span></div>' +
+      '<div class="pmain"><span class="big">' + fmt(r.actual) + '</span>' +
+        '<span class="of">/ ' + (hasTarget ? fmt(target) : '—') + ' ' + unit +
+        (r.inReview ? ' · +' + r.inReview + ' 待发布' : '') + '</span>' + rate + '</div>' +
+      '<div class="pbar"><i style="width:' + (Math.max(0, ratio) * 100).toFixed(1) + '%"></i></div>' +
+      '<div class="prate-note">' + note + '</div>' +
+      '<div class="pmetrics">' + metrics + '</div>' +
+    '</div>';
+  }
+
+  function renderProductCards(agg) {
+    var ids = featuredIds(), t = agg.totals;
+    var html = ids.map(function (pid) {
+      var prod = P.PRODUCTS.filter(function (p) { return p.id === pid; })[0];
+      if (!prod) return '';
+      var pr = agg.rows.filter(function (r) { return r.productId === pid && r.contentType === 'post'; })[0];
+      var cr = agg.rows.filter(function (r) { return r.productId === pid && r.contentType === 'comment'; })[0];
+      if (!pr || !cr) return '';
+      return '<article class="pcard" style="--pc:' + prod.color + '">' +
+        '<div class="pcard-head"><span class="pdot"></span><b>' + esc(prod.name) + '</b>' +
+          '<span class="pshort">' + esc(prod.short) + '</span><span class="pchip">单独进度块</span></div>' +
+        pcardBlock(pr, 'post', t.targetPosts) +
+        pcardBlock(cr, 'comment', t.targetComments) +
+      '</article>';
+    }).filter(Boolean).join('');
+    $('productGrid').innerHTML = html || '<p class="panel-sub">暂无重点产品数据</p>';
+    var legacy = P.PRODUCTS.filter(function (p) { return ids.indexOf(p.id) < 0; })
+      .map(function (p) { return p.name; }).join(' / ');
+    $('productCardNote').innerHTML =
+      '<b>读法：</b>每张卡片内 Post 与 Comment <b>各自独立、不合并</b>；只有 Post 区块有「留存帖曝光」，' +
+      '它是该产品对<b>全部产品共用曝光目标 ' + fmt(t.impTargetMin) + '–' + fmt(t.impTargetMax) +
+      '</b>的贡献量，不是产品自己的目标。' +
+      (legacy ? ' <b>' + esc(legacy) + '</b> 属量级较小 / 已结束投放的历史分组，不单独出块；' +
+        '历史记录仍可通过上方开关在表格中展开，或在「发布明细」里按产品筛选查看。' : '');
+  }
+
   /* two fully independent per-product tables */
   function renderTypeTable(type, agg) {
     var isPost = type === 'post', t = agg.totals;
-    var rows = agg.rows.filter(function (r) { return r.contentType === type; });
+    var rows = agg.rows.filter(function (r) { return r.contentType === type && isVisibleProduct(r.productId); });
     var pre = isPost ? 'post' : 'comment';
     var totalTarget = isPost ? t.targetPosts : t.targetComments;
     var totalActual = isPost ? t.posts : t.comments;
@@ -299,13 +376,15 @@
         '<span class="warn">差额 ' + (diff > 0 ? '+' : '') + diff + ' ' + unit + '（' +
         (diff > 0 ? '未分配额度' : '超额分配') + '）</span>。') +
       '小项目标只是内部分配额，可在后台灵活调整、不影响总目标；行达成率按小项目标，合计达成率按总目标计算。' +
-      (isPost ? ' 曝光列仅为各产品贡献量，<b>不按产品拆分曝光目标</b>。' : ' <b>评论无曝光数据</b>，不参与曝光目标。');
+      (isPost ? ' 曝光列仅为各产品贡献量，<b>不按产品拆分曝光目标</b>。' : ' <b>评论无曝光数据</b>，不参与曝光目标。') +
+      (state.showLegacy ? '' : ' 当前仅列主力产品；<b>合计行为全项目口径（含 AMA 等历史产品）</b>，故可能大于上方可见行之和。');
   }
 
   function renderRetentionBars(type, agg) {
     var rows = agg.rows.filter(function (r) { return r.contentType === type; });
     var html = '';
     agg.products.forEach(function (p) {
+      if (!isVisibleProduct(p.id)) return;
       var r = rows.filter(function (x) { return x.productId === p.id; })[0];
       if (!r) return;
       var tot = r.retained + r.pending + r.deleted;
@@ -457,6 +536,10 @@
       '<li><b>总目标为全项目口径</b>：发帖 <b>' + fmt(t.targetPosts) + '</b> 篇 / 评论 <b>' + fmt(t.targetComments) + '</b> 条。分产品小项目标只是内部分配额，<b>可在后台灵活调整、允许加总不等于总目标</b>；当前小项合计发帖 ' + fmt(t.targetPostsSum) + ' / 评论 ' + fmt(t.targetCommentsSum) + '。整体达成率始终按总目标计算。</li>' +
       '<li>实际发布只计入进度为「已发布」的记录；「已审核」为待发布，单独标注不计入。留存率 = 已留存 7 天 ÷ (已留存 7 天 + 已被删)，排除发布未满 7 天的观察中样本。</li>' +
       '<li>当前小项目标拆解：<b>' + esc(subs) + '</b>（发帖/评论）。Hy4 Flash、AMA 系列如未单独设目标显示「—」；在后台「分产品小项目标」中可直接调整。' + (monthly ? ' 月度评论目标：' + esc(monthly) + '。' : '') + '</li>' +
+      '<li><b>主力产品单独进度块</b>：' + esc(featuredIds().map(function (id) {
+        var p = P.PRODUCTS.filter(function (x) { return x.id === id; })[0];
+        return p ? p.name : id;
+      }).join(' / ')) + ' 各有独立卡片，卡内 Post 与 Comment 分开。AMA / AMA 预热 / 其他为量级小或已结束投放的历史分组，默认不单独出块、在分产品表与留存图中收起；<b>历史数据未被删除</b>，可用看板开关展开表格或在「发布明细」按产品筛选查看。哪些产品单独出块可在后台「分产品小项目标」中勾选。</li>' +
       '<li>累计互动：Upvotes <b>' + fmt(t.upvotes) + '</b>，帖子收到评论 <b>' + fmt(t.commentsReceived) + '</b>（均为 Post 口径）。</li>' +
       '<li>数据来源：' + esc(ds.meta.source_file || '—') + ' · 生成时间 ' + esc((ds.meta.generated_at || '').slice(0, 19).replace('T', ' ')) + ' UTC · 页面打开 / 刷新 / 每 2 分钟自动拉取加密数据文件，更新数据并发布后看板自动同步。</li>' +
       '</ul>';
@@ -468,6 +551,16 @@
     $('pw').addEventListener('keydown', function (e) { if (e.key === 'Enter') doUnlock(); });
     $('refreshBtn').addEventListener('click', function () { refresh(false); });
     $('lockBtn').addEventListener('click', function () { sessionStorage.clear(); location.reload(); });
+    $('legacyToggle').addEventListener('click', function () {
+      state.showLegacy = !state.showLegacy;
+      var b = $('legacyToggle');
+      b.setAttribute('aria-pressed', String(state.showLegacy));
+      b.textContent = state.showLegacy ? '－ 收起 AMA 等历史产品' : '＋ 在表格中显示 AMA 等历史产品';
+      renderTypeTable('post', state.agg);
+      renderTypeTable('comment', state.agg);
+      renderRetentionBars('post', state.agg);
+      renderRetentionBars('comment', state.agg);
+    });
     Array.prototype.forEach.call(document.querySelectorAll('.detail-tab'), function (b) {
       b.addEventListener('click', function () {
         state.detailType = b.getAttribute('data-type');

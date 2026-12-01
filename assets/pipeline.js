@@ -25,6 +25,12 @@
   var PRODUCT_MAP = {};
   PRODUCTS.forEach(function (p) { PRODUCT_MAP[p.id] = p; });
 
+  /* Products that get their own progress card on the dashboard.
+   * AMA / AMA 预热 / 其他 are low-volume historical buckets: they stay in the
+   * raw data and detail table but do not get standalone blocks by default.
+   * The list is overridable per dataset via kpi.featured (admin console). */
+  var FEATURED_PRODUCTS = ['hy4_ga', 'hy4_flash', 'workbuddy'];
+
   var PBKDF2_ITER = 150000;
   var MAGIC = 'HY4DSH02'; // 8 bytes
 
@@ -583,6 +589,7 @@
 
   var api = {
     PRODUCTS: PRODUCTS,
+    FEATURED_PRODUCTS: FEATURED_PRODUCTS,
     parseWorkbook: parseWorkbook,
     aggregate: aggregate,
     encryptJSON: encryptJSON,
