@@ -259,7 +259,7 @@ tbody tr.zero-row { color: var(--muted); }
 .btn.solid { background: var(--accent); border-color: var(--accent); color: #fff; }
 .btn.solid:hover { background: #225ae8; color: #fff; }
 .btn:disabled { opacity: .5; cursor: not-allowed; }
-.stat-strip { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-top: 14px; }
+.stat-strip { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin-top: 14px; }
 .stat-strip > div { background: var(--surface-2); border: 1px solid var(--border); border-radius: 9px; padding: 10px 12px; }
 .stat-strip .k { font-size: 11px; color: var(--muted); }
 .stat-strip .v { font-size: 19px; font-weight: 700; letter-spacing: -.5px; margin-top: 2px; }
@@ -324,3 +324,122 @@ tbody tr.zero-row { color: var(--muted); }
 details.advanced { margin-top: 16px; border-top: 1px solid var(--border); padding-top: 12px; }
 details.advanced summary { cursor: pointer; font-size: 12px; color: var(--text-2); font-weight: 600; }
 details.advanced .field { margin-top: 12px; }
+
+/* ---------- KPI hierarchy: overall target vs flexible per-product allocation ---------- */
+.kpi-note {
+  background: #f3f7ff; border: 1px solid #d9e5ff; border-left: 3px solid var(--accent);
+  border-radius: 9px; padding: 11px 14px; font-size: 11.8px; line-height: 1.85; color: var(--text-2);
+}
+.kpi-note b { color: var(--text); }
+.sub-target-head {
+  margin: 20px 0 2px; font-size: 12.5px; font-weight: 700; color: var(--text-2);
+  display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
+}
+.sub-target-head span { font-size: 11px; font-weight: 400; color: var(--muted); }
+.sub-table { width: 100%; border-collapse: collapse; margin-top: 8px; font-variant-numeric: tabular-nums; }
+.sub-table thead th {
+  background: var(--surface-2); color: var(--muted); font-size: 11px; font-weight: 600;
+  padding: 9px 12px; border-bottom: 1px solid var(--border); text-align: center; white-space: nowrap;
+}
+.sub-table thead th.left { text-align: left; }
+.sub-table tbody td { padding: 7px 12px; border-bottom: 1px solid #f0f2f6; text-align: center; font-size: 12px; }
+.sub-table tbody td.left { text-align: left; }
+.sub-table tbody tr.sub-empty { color: var(--muted); }
+.sub-input {
+  width: 118px; height: 30px; padding: 0 9px; text-align: center; font-size: 12px;
+  border: 1px solid var(--border-strong); border-radius: 7px; background: #fff; color: var(--text); outline: none;
+}
+.sub-input:focus { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(47,107,255,.1); }
+.sub-note { margin-top: 9px; font-size: 11.5px; color: var(--muted); line-height: 1.7; }
+.sub-note b { color: var(--accent); }
+.edit-tabs { display: flex; gap: 6px; margin-bottom: 13px; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
+.edit-tab {
+  height: 31px; padding: 0 15px; border: 1px solid var(--border-strong); border-radius: 8px;
+  background: #fff; color: var(--text-2); font-size: 12px; font-weight: 600; cursor: pointer; transition: .15s;
+}
+.edit-tab:hover { border-color: var(--accent); color: var(--accent); }
+.edit-tab.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+/* ---------- dashboard: Post / Comment split ---------- */
+.scope-note {
+  margin-top: 22px; background: #fff; border: 1px solid var(--border); border-left: 3px solid var(--accent);
+  border-radius: 10px; padding: 12px 16px; font-size: 12px; line-height: 1.8; color: var(--text-2);
+}
+.scope-note .line + .line { margin-top: 4px; }
+.scope-note b { color: var(--text); }
+.scope-tag {
+  display: inline-block; font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 5px;
+  background: var(--accent-soft); color: var(--accent); margin-right: 6px; vertical-align: 1px;
+}
+.scope-tag.comment { background: #f2eefe; color: var(--purple); }
+.goal-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin-top: 14px; }
+.goal {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: var(--shadow); padding: 18px 20px 16px; display: flex; flex-direction: column; min-height: 208px;
+  border-top: 3px solid var(--accent);
+}
+.goal.comment { border-top-color: var(--purple); }
+.goal.impressions { border-top-color: var(--green); }
+.goal-head { display: flex; align-items: center; gap: 8px; }
+.goal-head .kind { font-size: 12.5px; font-weight: 700; }
+.goal-head .chip {
+  margin-left: auto; font-size: 10.5px; font-weight: 600; padding: 2px 8px; border-radius: 6px;
+  background: var(--accent-soft); color: var(--accent);
+}
+.goal.comment .goal-head .chip { background: #f2eefe; color: var(--purple); }
+.goal.impressions .goal-head .chip { background: var(--green-soft); color: var(--green); }
+.goal-big { font-size: 34px; font-weight: 750; letter-spacing: -1.4px; line-height: 1.15; margin-top: 14px; font-variant-numeric: tabular-nums; }
+.goal-big .unit { font-size: 13px; font-weight: 600; color: var(--muted); letter-spacing: 0; margin-left: 4px; }
+.goal-sub { font-size: 11.5px; color: var(--muted); margin-top: 4px; }
+.goal-sub b { color: var(--text-2); }
+.goal-bar { height: 7px; border-radius: 5px; background: #eef1f5; overflow: hidden; margin-top: 12px; }
+.goal-bar > i { display: block; height: 100%; border-radius: 5px; background: var(--accent); transition: width .5s ease; }
+.goal.comment .goal-bar > i { background: var(--purple); }
+.goal.impressions .goal-bar > i { background: var(--green); }
+.goal-foot { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: auto; padding-top: 14px; }
+.goal-foot > div { border-top: 1px solid var(--border); padding-top: 8px; }
+.goal-foot .k { font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+.goal-foot .v { font-size: 16px; font-weight: 700; margin-top: 1px; font-variant-numeric: tabular-nums; }
+.goal-foot .v.g { color: var(--green); }
+.goal-foot .v.r { color: var(--red); }
+.goal-foot .v.a { color: var(--amber); }
+.type-title {
+  display: flex; align-items: center; gap: 9px; font-size: 13.5px; font-weight: 700; margin: 0 0 3px;
+}
+.type-title .pill { font-size: 10.5px; font-weight: 700; padding: 2px 9px; border-radius: 6px; }
+.type-title .pill.post { background: var(--accent-soft); color: var(--accent); }
+.type-title .pill.comment { background: #f2eefe; color: var(--purple); }
+.type-note { font-size: 11.5px; color: var(--muted); margin: 0 0 11px; line-height: 1.7; }
+.type-note b { color: var(--text-2); }
+.split-table { margin-bottom: 16px; }
+.split-table thead th { background: #f6f9ff; }
+.split-table.comment thead th { background: #faf7ff; }
+.split-table tbody tr.total-row td { background: #f7f9fd; }
+.split-table .target-cell { color: var(--text-2); }
+.split-table .target-cell em { font-style: normal; font-size: 10px; color: var(--muted); display: block; }
+.alloc-note { font-size: 11.5px; color: var(--muted); padding: 10px 14px; background: var(--surface-2); border-top: 1px solid var(--border); }
+.alloc-note b { color: var(--text-2); }
+.alloc-note .warn { color: var(--amber); font-weight: 600; }
+.two-col.health { margin-top: 14px; }
+.health .panel-pad { min-height: 250px; }
+.week-legend { display: flex; gap: 16px; font-size: 11.5px; color: var(--muted); margin-top: 10px; flex-wrap: wrap; }
+.week-legend i { width: 9px; height: 9px; border-radius: 3px; display: inline-block; margin-right: 6px; }
+.detail-tabs { display: flex; gap: 6px; padding: 13px 18px 0; background: var(--surface-2); }
+.detail-tab {
+  height: 33px; padding: 0 16px; border: 1px solid var(--border-strong); border-bottom: 0;
+  border-radius: 9px 9px 0 0; background: #fff; color: var(--text-2);
+  font-size: 12.5px; font-weight: 600; cursor: pointer; margin-bottom: -1px;
+}
+.detail-tab:hover { color: var(--accent); }
+.detail-tab.active { background: var(--surface); color: var(--accent); border-color: var(--border); box-shadow: 0 -2px 0 var(--accent) inset; }
+.chart-bars > span.bar-post { background: #2f6bff; }
+.chart-bars > span.bar-comment { background: #a48bff; }
+@media (max-width: 1150px) {
+  .goal-grid { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 700px) {
+  .goal-grid { grid-template-columns: 1fr; }
+  .goal { min-height: 180px; }
+  .goal-foot { grid-template-columns: repeat(4, 1fr); }
+  .stat-strip { grid-template-columns: repeat(2, 1fr); }
+}

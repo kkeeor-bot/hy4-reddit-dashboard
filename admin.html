@@ -60,23 +60,34 @@
       </div>
     </details>
 
-    <div class="row-2" style="margin-top:6px">
-      <div class="field"><label>发帖总 KPI（条）</label><input id="kpiPosts" type="number" min="0"></div>
-      <div class="field"><label>评论总 KPI（条）</label><input id="kpiComments" type="number" min="0"></div>
+    <div class="kpi-note">
+      <b>统计口径：</b>Post 发帖与 Comment 评论<b>分开考核</b>。「总目标」是全项目硬性指标（发帖 60 篇 / 评论 25 条）；下方「分产品小项目标」只是内部分配，<b>可随时灵活调整、允许与总目标不一致</b>，看板达成率始终按总目标计算。<b>曝光（Impressions）仅统计 Post 发帖</b>，Comment 不产生曝光数据；曝光目标是<b>全部产品共用的同一个目标</b>，不按产品拆分。
+    </div>
+    <div class="row-2" style="margin-top:12px">
+      <div class="field"><label>发帖总目标（篇）· 全项目合计</label><input id="kpiPosts" type="number" min="0"></div>
+      <div class="field"><label>评论总目标（条）· 全项目合计</label><input id="kpiComments" type="number" min="0"></div>
     </div>
     <div class="row-2">
-      <div class="field"><label>曝光目标下限（万）</label><input id="kpiImpMin" type="number" min="0" step="1"></div>
-      <div class="field"><label>曝光目标上限（万）</label><input id="kpiImpMax" type="number" min="0" step="1"></div>
+      <div class="field"><label>共用曝光目标下限（万）· 仅 Post</label><input id="kpiImpMin" type="number" min="0" step="1"></div>
+      <div class="field"><label>共用曝光目标上限（万）· 仅 Post</label><input id="kpiImpMax" type="number" min="0" step="1"></div>
     </div>
-    <div class="btn-row"><button id="applyKpiBtn" class="btn">应用 KPI 数值</button></div>
+
+    <div class="sub-target-head">分产品小项目标 <span>内部分配额 · 可灵活调整 · 留空 = 不单独设目标</span></div>
+    <table class="sub-table">
+      <thead><tr><th class="left">产品</th><th>发帖小项目标（篇）</th><th>评论小项目标（条）</th></tr></thead>
+      <tbody id="subTargetBody"></tbody>
+    </table>
+    <div id="subTargetNote" class="sub-note"></div>
+    <div class="btn-row"><button id="applyKpiBtn" class="btn">应用总目标 / 曝光目标 / 小项目标</button></div>
     <div id="dataMsg" class="msg info"></div>
 
     <div class="stat-strip" id="statStrip">
       <div><div class="k">总记录</div><div class="v" id="sTotal">—</div></div>
-      <div><div class="k">已发布</div><div class="v" id="sPub">—</div></div>
-      <div><div class="k">已留存</div><div class="v" id="sRet">—</div></div>
+      <div><div class="k">发帖发布</div><div class="v" id="sPosts">—</div></div>
+      <div><div class="k">评论发布</div><div class="v" id="sComments">—</div></div>
+      <div><div class="k">已留存 7 天</div><div class="v" id="sRet">—</div></div>
       <div><div class="k">已被删</div><div class="v" id="sDel">—</div></div>
-      <div><div class="k">留存曝光</div><div class="v" id="sImp">—</div></div>
+      <div><div class="k">留存帖曝光 · 仅 Post</div><div class="v" id="sImp">—</div></div>
     </div>
   </div>
 
@@ -84,9 +95,14 @@
   <div class="admin-card" id="stepCorrect" hidden>
     <h2><span class="step-num">3</span> 逐条校正数据 <span style="font-size:11px;color:var(--muted);font-weight:400">（可选 · 个别记录写错时用）</span></h2>
     <p class="desc">直接点表格里的单元格修改，改完立刻联动上方预览数字。校正过的行会标黄；下次上传新 Excel 时这些修正会自动回填，不会被覆盖。</p>
+    <div class="edit-tabs">
+      <button class="edit-tab active" data-etype="">全部记录</button>
+      <button class="edit-tab" data-etype="post">📝 发帖 Posts</button>
+      <button class="edit-tab" data-etype="comment">💬 评论 Comments</button>
+    </div>
     <div class="edit-toolbar">
       <select id="eProduct"><option value="">全部产品</option></select>
-      <select id="eType"><option value="">全部形式</option><option value="post">发帖</option><option value="comment">评论</option></select>
+      <input type="hidden" id="eType" value="">
       <select id="eRet"><option value="">全部留存状态</option><option value="retained">已留存7天</option><option value="pending">未满7天</option><option value="deleted">已被删</option></select>
       <select id="eOnly"><option value="">全部记录</option><option value="edited">仅看已校正</option></select>
       <input id="eSearch" type="search" placeholder="搜索标题 / 版块…">
@@ -148,8 +164,9 @@
   </div>
 
   <div class="foot" style="margin-top:20px">
-    <b>两种更正方式：</b>① 整批数据变化 → 改 Excel 后在第 2 步重新上传；② 个别数字 / 状态写错 → 在第 3 步逐条校正表格里直接改。两者可以叠加，逐条校正会自动回填到新版 Excel 解析结果上。<br>
-    <b>注意：</b>Excel 中「Posts」「Comments」两个区块的标题行请保留，新增数据行直接插入各自区块内即可；「已审核」不计入实际发布；曝光空值代表未采集，不会被当作 0；所有改动都要点第 4 步「发布」才会上线。
+    <b>两种更正方式：</b>① 整批数据变化 → 改 Excel 后在第 2 步重新上传；② 个别数字 / 状态写错 → 在第 3 步逐条校正表格里直接改（可按 发帖 Posts / 评论 Comments 分页）。两者可以叠加，逐条校正会自动回填到新版 Excel 解析结果上。<br>
+    <b>目标口径：</b>总目标（发帖 60 篇 / 评论 25 条）与共用曝光目标属于全项目层级；分产品小项目标只是内部分配额，可自由调整且不必加总等于总目标。曝光仅统计 Post 发帖，评论行留空即可，不要填 0。<br>
+    <b>注意：</b>Excel 中「Posts」「Comments」两个区块的标题行请保留，新增数据行直接插入各自区块内即可；「已审核」不计入实际发布；曝光空值代表未采集；所有改动都要点第 4 步「发布」才会上线。
   </div>
 </div>
 

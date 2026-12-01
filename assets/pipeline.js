@@ -343,7 +343,7 @@
         source_file: sourceName,
         data_as_of: new Date().toISOString().slice(0, 10),
         generated_at: isoNow(),
-        note: '留存率 = 已留存7天 ÷ (已留存7天 + 已被删)，排除发布未满7天的观察中样本；曝光仅统计帖子，评论无曝光数据。'
+        note: 'Post 发帖与 Comment 评论分开统计；留存率 = 已留存7天 ÷ (已留存7天 + 已被删)，排除未满7天的观察中样本；曝光（Impressions）仅统计 Post 发帖，Comment 无曝光数据；曝光目标为全部产品共用的单一目标，不按产品拆分；发帖/评论总目标为全项目口径，各产品小项目标可灵活调整。'
       },
       products: PRODUCTS,
       kpi: kpi,
@@ -434,17 +434,48 @@
     totals.impTargetMin = ds.kpi && ds.kpi.total ? ds.kpi.total.impressions_min : null;
     totals.impTargetMax = ds.kpi && ds.kpi.total ? ds.kpi.total.impressions_max : null;
 
-    /* weekly trend */
+    /* per-content-type rollups: Post and Comment are always reported separately */
+    function sumType(type, field) {
+      return rows.filter(function (r) { return r.contentType === type; })
+        .reduce(function (a, r) { return a + r[field]; }, 0);
+    }
+    ['post', 'comment'].forEach(function (type) {
+      var p = type === 'post' ? 'post' : 'comment';
+      var ret = sumType(type, 'retained'), del = sumType(type, 'deleted');
+      totals[p + 'Retained'] = ret;
+      totals[p + 'Pending'] = sumType(type, 'pending');
+      totals[p + 'Deleted'] = del;
+      totals[p + 'InReview'] = sumType(type, 'inReview');
+      totals[p + 'RetentionRate'] = (ret + del) > 0 ? ret / (ret + del) : null;
+      totals[p + 'DeleteRate'] = (ret + del) > 0 ? del / (ret + del) : null;
+    });
+    /* sums of the flexible per-product sub-targets (may differ from the fixed overall target) */
+    totals.targetPostsSum = rows.filter(function (r) { return r.contentType === 'post' && r.target !== null && r.target !== undefined; })
+      .reduce(function (a, r) { return a + r.target; }, 0);
+    totals.targetCommentsSum = rows.filter(function (r) { return r.contentType === 'comment' && r.target !== null && r.target !== undefined; })
+      .reduce(function (a, r) { return a + r.target; }, 0);
+
+    /* weekly trend, split by content type */
     var weeks = {};
     ds.records.forEach(function (r) {
       if (r.status !== 'published' || !r.publishDate) return;
       var w = weekStart(r.publishDate);
       if (!w) return;
-      if (!weeks[w]) weeks[w] = { week: w, published: 0, retained: 0, deleted: 0, impressions: 0 };
-      weeks[w].published++;
-      if (r.retention === 'retained') weeks[w].retained++;
-      if (r.retention === 'deleted') weeks[w].deleted++;
-      if (r.metrics && r.metrics.impressions && r.retention === 'retained') weeks[w].impressions += r.metrics.impressions;
+      if (!weeks[w]) weeks[w] = {
+        week: w, published: 0, posts: 0, comments: 0,
+        postsRetained: 0, commentsRetained: 0, retained: 0, deleted: 0, impressions: 0
+      };
+      var wk = weeks[w];
+      wk.published++;
+      var isPost = r.contentType === 'post';
+      wk[isPost ? 'posts' : 'comments']++;
+      if (r.retention === 'retained') {
+        wk.retained++;
+        wk[isPost ? 'postsRetained' : 'commentsRetained']++;
+      }
+      if (r.retention === 'deleted') wk.deleted++;
+      /* impressions belong to posts only */
+      if (isPost && r.metrics && r.metrics.impressions && r.retention === 'retained') wk.impressions += r.metrics.impressions;
     });
     var byWeek = Object.keys(weeks).sort().map(function (k) { return weeks[k]; });
 

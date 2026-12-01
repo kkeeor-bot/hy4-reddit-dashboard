@@ -1,11 +1,19 @@
-/* HY4 Reddit Dashboard - view layer */
+/* HY4 Reddit Dashboard - view layer
+ * Reporting rules (agreed with the project owner):
+ *  1. Impressions belong to POSTS ONLY. Comments have no impression data.
+ *  2. One single shared impression target for ALL products - never split per product.
+ *  3. Overall targets (60 posts / 25 comments) are fixed at project level;
+ *     per-product sub-targets are a flexible internal allocation and may not add up.
+ *  4. Post and Comment are reported separately everywhere: goals, per-product
+ *     tables, retention charts, weekly chart and the detail table.
+ */
 (function () {
   'use strict';
   var P = window.HY4Pipeline;
   var SESSION_KEY = 'hy4_dash_key';
   var SESSION_SALT = 'hy4_dash_salt';
   var DATA_URL = 'data.enc';
-  var state = { ds: null, agg: null, keyBytes: null, blob: '', detailLimit: 25 };
+  var state = { ds: null, agg: null, keyBytes: null, blob: '', detailLimit: 25, detailType: 'post' };
 
   var $ = function (id) { return document.getElementById(id); };
   function esc(s) {
@@ -44,6 +52,14 @@
     if (ret === 'retained') return '<span class="badge retained">已留存 7 天</span>';
     if (ret === 'deleted') return '<span class="badge deleted">已被删</span>';
     return '<span class="badge pending">未满 7 天</span>';
+  }
+  function miniBar(cr) {
+    return '<span class="mini-bar"><span class="track"><i style="width:' +
+      Math.min(100, cr * 100).toFixed(0) + '%;background:' + rateColor(cr) + '"></i></span>' +
+      '<b class="' + rateClass(cr) + '">' + pct(cr, 0) + '</b></span>';
+  }
+  function numCell(n, cls) {
+    return n ? '<span class="' + (cls || '') + '">' + fmt(n) + '</span>' : '<span class="num-dim">0</span>';
   }
 
   async function fetchBlob() {
@@ -141,9 +157,12 @@
     $('dashboard').hidden = false;
     $('stampDate').textContent = ds.meta.data_as_of || '—';
     $('subTitle').textContent = 'Tencent · Reddit · ' + (ds.meta.project || 'Hy4 UGC');
-    renderKPI(state.agg.totals);
-    renderMainTable(state.agg);
-    renderRetentionBars(state.agg);
+    renderScope(state.agg.totals);
+    renderGoals(state.agg.totals);
+    renderTypeTable('post', state.agg);
+    renderTypeTable('comment', state.agg);
+    renderRetentionBars('post', state.agg);
+    renderRetentionBars('comment', state.agg);
     renderWeekChart(state.agg.byWeek);
     renderTracker(ds);
     initFilters(ds);
@@ -151,129 +170,181 @@
     renderFoot(ds);
   }
 
-  function renderKPI(t) {
+  function renderScope(t) {
+    $('scopeNote').innerHTML =
+      '<div class="line"><span class="scope-tag">口径 1 · 曝光</span>' +
+        '<b>曝光（Impressions）仅统计 Post 发帖</b>：Comment 评论没有曝光数据，也不参与曝光目标计算。' +
+        '全部产品<b>共用同一个曝光目标 ' + fmt(t.impTargetMin) + ' – ' + fmt(t.impTargetMax) + '</b>，不按产品拆分；各产品表格里只展示其贡献量。</div>' +
+      '<div class="line"><span class="scope-tag comment">口径 2 · 目标</span>' +
+        '全项目总目标：<b>发帖 ' + fmt(t.targetPosts) + ' 篇</b> / <b>评论 ' + fmt(t.targetComments) + ' 条</b>。' +
+        '各产品「小项目标」只是内部分配额，<b>可灵活调整、允许加总不等于总目标</b>；整体达成率一律按总目标计算。</div>' +
+      '<div class="line"><span class="scope-tag">口径 3 · 分开展示</span>' +
+        'Post 与 Comment 在总览、分产品表格、留存结构、发布节奏、逐条明细中<b>全程分开统计与展示</b>，不做跨形式合并合计。</div>';
+  }
+
+  function goalFoot(items) {
+    return '<div class="goal-foot">' + items.map(function (i) {
+      return '<div><div class="k">' + i.k + '</div><div class="v ' + (i.cls || '') + '">' + i.v + '</div></div>';
+    }).join('') + '</div>';
+  }
+
+  function renderGoals(t) {
     var impProgress = (t.impTargetMin && t.impressionsRetained) ? Math.min(1, t.impressionsRetained / t.impTargetMin) : 0;
     var cards = [
-      { label: '发帖 · 实际发布', value: fmt(t.posts), unit: '条',
-        meta: 'KPI <b>' + fmt(t.targetPosts) + '</b> 条 · 达成 <b>' + pct(t.postCompletion) + '</b>',
-        bar: Math.min(1, t.postCompletion || 0), cls: '' },
-      { label: '评论 · 实际发布', value: fmt(t.comments), unit: '条',
-        meta: 'KPI <b>' + fmt(t.targetComments) + '</b> 条 · 达成 <b>' + pct(t.commentCompletion) + '</b>',
-        bar: Math.min(1, t.commentCompletion || 0), cls: 'accent-purple' },
-      { label: '已留存 7 天', value: fmt(t.retained), unit: '条',
-        meta: '留存率 <b>' + pct(t.retentionRate) + '</b> · 共 ' + fmt(t.published) + ' 条已发布',
-        bar: t.retentionRate || 0, cls: 'accent-green' },
-      { label: '已被删 / 过滤', value: fmt(t.deleted), unit: '条',
-        meta: '删帖率 <b>' + pct(t.deleteRate) + '</b> · 待观察 ' + fmt(t.pending) + ' 条',
-        bar: t.deleteRate || 0, cls: 'accent-red' },
-      { label: '留存帖曝光', value: fmt(t.impressionsRetained), unit: 'views',
-        meta: '目标 <b>' + fmt(t.impTargetMin) + '–' + fmt(t.impTargetMax) + '</b> · 进度 <b>' + pct(impProgress) + '</b>',
-        bar: impProgress, cls: '' },
-      { label: '待跟进', value: fmt(t.pending + t.inReview), unit: '条',
-        meta: '观察中 <b>' + fmt(t.pending) + '</b> · 待发布 <b>' + fmt(t.inReview) + '</b> · 待补发 <b>' + fmt(t.trackerPending) + '</b>',
-        bar: Math.min(1, (t.pending + t.inReview) / Math.max(1, t.published)), cls: 'accent-amber' }
+      {
+        cls: '', kind: '📝 Post · 发帖', chip: '总目标 ' + fmt(t.targetPosts) + ' 篇',
+        value: fmt(t.posts), unit: '条',
+        sub: '达成 <b>' + pct(t.postCompletion) + '</b> · 按全项目总目标 ' + fmt(t.targetPosts) + ' 篇计算（小项目标可灵活调整）',
+        bar: Math.min(1, t.postCompletion || 0),
+        foot: [
+          { k: '已留存 7 天', v: fmt(t.postRetained), cls: 'g' },
+          { k: '未满 7 天', v: fmt(t.postPending), cls: 'a' },
+          { k: '已被删', v: fmt(t.postDeleted), cls: 'r' },
+          { k: '待发布', v: fmt(t.postInReview) }
+        ]
+      },
+      {
+        cls: 'comment', kind: '💬 Comment · 评论', chip: '总目标 ' + fmt(t.targetComments) + ' 条',
+        value: fmt(t.comments), unit: '条',
+        sub: '达成 <b>' + pct(t.commentCompletion) + '</b> · 按全项目总目标 ' + fmt(t.targetComments) + ' 条计算（小项目标可灵活调整）',
+        bar: Math.min(1, t.commentCompletion || 0),
+        foot: [
+          { k: '已留存 7 天', v: fmt(t.commentRetained), cls: 'g' },
+          { k: '未满 7 天', v: fmt(t.commentPending), cls: 'a' },
+          { k: '已被删', v: fmt(t.commentDeleted), cls: 'r' },
+          { k: '待发布', v: fmt(t.commentInReview) }
+        ]
+      },
+      {
+        cls: 'impressions', kind: '👁 留存帖曝光 · 仅 Post', chip: '全部产品共用目标',
+        value: fmt(t.impressionsRetained), unit: 'views',
+        sub: '共用目标 <b>' + fmt(t.impTargetMin) + ' – ' + fmt(t.impTargetMax) + '</b> · 进度 <b>' + pct(impProgress) + '</b><br>' +
+             '基准：已留存 7 天 Post 曝光之和 ÷ 共用目标下限 · <b>Comment 不计入</b>',
+        bar: impProgress,
+        foot: [
+          { k: '留存帖数', v: fmt(t.postRetained) },
+          { k: '篇均曝光', v: t.postRetained ? fmt(Math.round(t.impressionsRetained / Math.max(1, countRetainedImpressions()))) : '—' },
+          { k: '全部帖累计曝光', v: fmt(t.impressionsAll) },
+          { k: 'Upvotes', v: fmt(t.upvotes) }
+        ]
+      }
     ];
-    $('kpiGrid').innerHTML = cards.map(function (c) {
-      return '<div class="kpi ' + c.cls + '">' +
-        '<div class="label">' + c.label + '</div>' +
-        '<div class="value">' + c.value + '<span class="unit">' + c.unit + '</span></div>' +
-        '<div class="meta">' + c.meta + '</div>' +
-        '<div class="bar"><i style="width:' + (Math.max(0, c.bar) * 100).toFixed(1) + '%"></i></div>' +
-      '</div>';
+    $('goalGrid').innerHTML = cards.map(function (c) {
+      return '<div class="goal ' + c.cls + '">' +
+        '<div class="goal-head"><span class="kind">' + c.kind + '</span><span class="chip">' + c.chip + '</span></div>' +
+        '<div class="goal-big">' + c.value + '<span class="unit">' + c.unit + '</span></div>' +
+        '<div class="goal-sub">' + c.sub + '</div>' +
+        '<div class="goal-bar"><i style="width:' + (Math.max(0, c.bar) * 100).toFixed(1) + '%"></i></div>' +
+        goalFoot(c.foot) + '</div>';
     }).join('');
   }
 
-  function renderMainTable(agg) {
-    var rows = agg.rows, html = '';
-    var seen = {};
-    agg.products.forEach(function (p) {
-      var list = rows.filter(function (r) { return r.productId === p.id; });
-      if (!list.length) return;
-      list.forEach(function (r, i) {
-        var isPost = r.contentType === 'post';
-        var cr = r.completionRate;
-        html += '<tr class="' + (i === 0 ? 'product-start ' : '') + (r.actual === 0 ? 'zero-row' : '') + '">';
-        if (i === 0) {
-          html += '<td rowspan="' + list.length + '" style="vertical-align:middle;background:#fcfdff">' +
-            '<div class="prod-cell"><span class="dot" style="background:' + r.color + '"></span>' +
-            '<b>' + esc(r.productName) + '</b></div></td>';
-        }
-        html += '<td class="left"><span class="type-tag ' + r.contentType + '">' + (isPost ? '发帖' : '评论') + '</span></td>';
-        html += '<td>' + (r.target === null ? '<span class="num-dim">—</span>' : '<b>' + fmt(r.target) + '</b>') + '</td>';
-        html += '<td class="num-strong">' + fmt(r.actual) + (r.inReview ? ' <span class="num-dim" style="font-size:10.5px">(+' + r.inReview + '待发)</span>' : '') + '</td>';
-        html += '<td>' + (cr === null ? '<span class="num-dim">—</span>' :
-          '<span class="mini-bar"><span class="track"><i style="width:' + Math.min(100, cr * 100).toFixed(0) + '%;background:' + rateColor(cr) + '"></i></span>' +
-          '<b class="' + rateClass(cr) + '">' + pct(cr, 0) + '</b></span>') + '</td>';
-        html += '<td class="rate-good">' + (r.retained || '<span class="num-dim">0</span>') + '</td>';
-        html += '<td style="color:var(--amber);font-weight:600">' + (r.pending || '<span class="num-dim">0</span>') + '</td>';
-        html += '<td style="color:var(--red);font-weight:600">' + (r.deleted || '<span class="num-dim">0</span>') + '</td>';
-        html += '<td class="' + rateClass(r.retentionRate) + '">' + pct(r.retentionRate) + '</td>';
-        html += '<td>' + (isPost && r.impressionsRetained ? '<b>' + fmt(r.impressionsRetained) + '</b>' : '<span class="num-dim">—</span>') + '</td>';
-        html += '<td>' + (isPost && r.avgImpressions ? fmt(r.avgImpressions) : '<span class="num-dim">—</span>') + '</td>';
-        html += '</tr>';
-      });
-    });
-
-    var t = agg.totals;
-    html += '<tr class="total-row">' +
-      '<td colspan="2"><b>全部合计</b> <span class="num-dim" style="font-weight:400">发帖 + 评论</span></td>' +
-      '<td>' + fmt(t.targetTotal) + '</td>' +
-      '<td>' + fmt(t.published) + '</td>' +
-      '<td>' + pct(t.targetTotal ? t.published / t.targetTotal : null) + '</td>' +
-      '<td>' + fmt(t.retained) + '</td><td>' + fmt(t.pending) + '</td><td>' + fmt(t.deleted) + '</td>' +
-      '<td>' + pct(t.retentionRate) + '</td><td>' + fmt(t.impressionsRetained) + '</td><td>—</td></tr>';
-    $('mainBody').innerHTML = html;
+  function countRetainedImpressions() {
+    return state.ds.records.filter(function (r) {
+      return r.contentType === 'post' && r.status === 'published' && r.retention === 'retained' &&
+        r.metrics && r.metrics.impressions !== null && r.metrics.impressions !== undefined && isFinite(r.metrics.impressions);
+    }).length;
   }
 
-  function renderRetentionBars(agg) {
-    var byP = {};
-    agg.rows.forEach(function (r) {
-      if (!byP[r.productId]) byP[r.productId] = { name: r.productName, color: r.color, retained: 0, pending: 0, deleted: 0 };
-      byP[r.productId].retained += r.retained;
-      byP[r.productId].pending += r.pending;
-      byP[r.productId].deleted += r.deleted;
+  /* two fully independent per-product tables */
+  function renderTypeTable(type, agg) {
+    var isPost = type === 'post', t = agg.totals;
+    var rows = agg.rows.filter(function (r) { return r.contentType === type; });
+    var pre = isPost ? 'post' : 'comment';
+    var totalTarget = isPost ? t.targetPosts : t.targetComments;
+    var totalActual = isPost ? t.posts : t.comments;
+    var html = '';
+
+    rows.forEach(function (r) {
+      var blank = r.actual === 0 && !r.target && !r.inReview;
+      html += '<tr class="' + (blank ? 'zero-row' : '') + '">' +
+        '<td class="left"><span class="prod-cell"><span class="dot" style="background:' + r.color + '"></span>' +
+          '<b>' + esc(r.productName) + '</b></span></td>' +
+        '<td class="target-cell">' + (r.target === null || r.target === undefined || r.target === '' ?
+          '<span class="num-dim">—</span>' : '<b>' + fmt(r.target) + '</b>') + '</td>' +
+        '<td class="num-strong">' + fmt(r.actual) +
+          (r.inReview ? ' <span class="num-dim" style="font-size:10.5px">(+' + r.inReview + '待发)</span>' : '') + '</td>' +
+        '<td>' + (r.completionRate === null ? '<span class="num-dim">—</span>' : miniBar(r.completionRate)) + '</td>' +
+        '<td>' + numCell(r.retained, 'rate-good') + '</td>' +
+        '<td>' + numCell(r.pending, 'rate-warn') + '</td>' +
+        '<td>' + numCell(r.deleted, 'rate-bad') + '</td>' +
+        '<td class="' + rateClass(r.retentionRate) + '">' + pct(r.retentionRate) + '</td>';
+      if (isPost) {
+        html += '<td>' + (r.impressionsRetained ? '<b>' + fmt(r.impressionsRetained) + '</b>' : '<span class="num-dim">—</span>') + '</td>' +
+          '<td>' + (r.avgImpressions ? fmt(r.avgImpressions) : '<span class="num-dim">—</span>') + '</td>';
+      }
+      html += '</tr>';
     });
+
+    html += '<tr class="total-row">' +
+      '<td class="left"><b>全部合计</b> <span class="num-dim" style="font-weight:400">按全项目总目标</span></td>' +
+      '<td><b>' + fmt(totalTarget) + '</b></td>' +
+      '<td><b>' + fmt(totalActual) + '</b></td>' +
+      '<td>' + pct(totalTarget ? totalActual / totalTarget : null) + '</td>' +
+      '<td>' + fmt(t[pre + 'Retained']) + '</td>' +
+      '<td>' + fmt(t[pre + 'Pending']) + '</td>' +
+      '<td>' + fmt(t[pre + 'Deleted']) + '</td>' +
+      '<td>' + pct(t[pre + 'RetentionRate']) + '</td>';
+    if (isPost) html += '<td><b>' + fmt(t.impressionsRetained) + '</b></td><td>—</td>';
+    html += '</tr>';
+
+    $(isPost ? 'postBody' : 'commentBody').innerHTML = html;
+
+    var sub = isPost ? t.targetPostsSum : t.targetCommentsSum;
+    var diff = (totalTarget || 0) - sub;
+    var unit = isPost ? '篇' : '条';
+    $(isPost ? 'postAllocNote' : 'commentAllocNote').innerHTML =
+      '小项目标合计 <b>' + fmt(sub) + '</b> ' + unit + ' · 全项目总目标 <b>' + fmt(totalTarget) + '</b> ' + unit + ' · ' +
+      (diff === 0 ? '当前一致。' :
+        '<span class="warn">差额 ' + (diff > 0 ? '+' : '') + diff + ' ' + unit + '（' +
+        (diff > 0 ? '未分配额度' : '超额分配') + '）</span>。') +
+      '小项目标只是内部分配额，可在后台灵活调整、不影响总目标；行达成率按小项目标，合计达成率按总目标计算。' +
+      (isPost ? ' 曝光列仅为各产品贡献量，<b>不按产品拆分曝光目标</b>。' : ' <b>评论无曝光数据</b>，不参与曝光目标。');
+  }
+
+  function renderRetentionBars(type, agg) {
+    var rows = agg.rows.filter(function (r) { return r.contentType === type; });
     var html = '';
     agg.products.forEach(function (p) {
-      var v = byP[p.id]; if (!v) return;
-      var tot = v.retained + v.pending + v.deleted;
+      var r = rows.filter(function (x) { return x.productId === p.id; })[0];
+      if (!r) return;
+      var tot = r.retained + r.pending + r.deleted;
       if (!tot) return;
       var w = function (n) { return (n / tot * 100).toFixed(1) + '%'; };
       html += '<div class="bar-row">' +
-        '<div class="name"><span class="dot" style="background:' + v.color + '"></span>' + esc(v.name) + '</div>' +
+        '<div class="name"><span class="dot" style="background:' + r.color + '"></span>' + esc(r.productName) + '</div>' +
         '<div class="stack">' +
-          '<span class="s-retained" style="width:' + w(v.retained) + '"></span>' +
-          '<span class="s-pending" style="width:' + w(v.pending) + '"></span>' +
-          '<span class="s-deleted" style="width:' + w(v.deleted) + '"></span>' +
+          '<span class="s-retained" style="width:' + w(r.retained) + '"></span>' +
+          '<span class="s-pending" style="width:' + w(r.pending) + '"></span>' +
+          '<span class="s-deleted" style="width:' + w(r.deleted) + '"></span>' +
         '</div>' +
-        '<div class="figs"><b>' + v.retained + '</b> / ' + v.pending + ' / ' + v.deleted +
+        '<div class="figs"><b>' + r.retained + '</b> / ' + r.pending + ' / ' + r.deleted +
           ' <span style="color:var(--muted)">· ' + tot + '</span></div>' +
       '</div>';
     });
-    $('retentionBars').innerHTML = html || '<p class="panel-sub">暂无数据</p>';
+    $(type === 'post' ? 'postRetBars' : 'commentRetBars').innerHTML = html || '<p class="panel-sub">暂无已发布记录</p>';
   }
 
   function renderWeekChart(weeks) {
     if (!weeks.length) { $('weekChart').innerHTML = '<p class="panel-sub">暂无数据</p>'; return; }
-    var max = Math.max.apply(null, weeks.map(function (w) { return w.published; })) || 1;
-    var html = '';
-    weeks.slice(-8).forEach(function (w) {
-      var h1 = Math.round(w.published / max * 108), h2 = Math.round(w.retained / max * 108);
-      html += '<div class="chart-col">' +
-        '<div class="val">' + w.published + '</div>' +
+    var max = 1;
+    weeks.slice(-8).forEach(function (w) { max = Math.max(max, w.posts || 0, w.comments || 0); });
+    $('weekChart').innerHTML = weeks.slice(-8).map(function (w) {
+      var h1 = Math.round((w.posts || 0) / max * 108), h2 = Math.round((w.comments || 0) / max * 108);
+      return '<div class="chart-col">' +
+        '<div class="val">' + (w.posts || 0) + ' / ' + (w.comments || 0) + '</div>' +
         '<div class="chart-bars">' +
-          '<span class="pub" style="height:' + Math.max(2, h1) + 'px"></span>' +
-          '<span class="ret" style="height:' + Math.max(2, h2) + 'px"></span>' +
+          '<span class="bar-post" style="height:' + Math.max(2, h1) + 'px"></span>' +
+          '<span class="bar-comment" style="height:' + Math.max(2, h2) + 'px"></span>' +
         '</div>' +
         '<div class="lab">' + shortDate(w.week) + ' 周</div>' +
       '</div>';
-    });
-    $('weekChart').innerHTML = html;
+    }).join('');
   }
 
   function renderTracker(ds) {
     var list = ds.deletedTracker || [];
-    $('trackerHint').textContent = list.length + ' 条删帖记录 · ' + (ds.deletedTracker[0] ? ds.deletedTracker[0].snapshot : '') + ' 快照';
+    $('trackerHint').textContent = list.length + ' 条删帖记录 · ' + (list[0] ? list[0].snapshot : '') + ' 快照 · 仅 Post';
     if (!list.length) { $('trackerBody').innerHTML = '<tr><td colspan="8" class="empty">暂无删帖记录</td></tr>'; return; }
     $('trackerBody').innerHTML = list.map(function (t) {
       var prod = (P.PRODUCTS.filter(function (p) { return p.id === t.productId; })[0] || { name: t.productRaw });
@@ -290,7 +361,7 @@
     }).join('');
   }
 
-  /* ---------- detail table ---------- */
+  /* ---------- detail table (tabbed by content type) ---------- */
   function initFilters(ds) {
     var sel = $('fProduct');
     var current = sel.value;
@@ -303,11 +374,11 @@
 
   function filteredRecords() {
     var ds = state.ds;
-    var fp = $('fProduct').value, ft = $('fType').value, fs = $('fStatus').value,
+    var fp = $('fProduct').value, fs = $('fStatus').value,
         fr = $('fRetention').value, q = $('fSearch').value.trim().toLowerCase();
     return ds.records.filter(function (r) {
+      if (r.contentType !== state.detailType) return false;
       if (fp && r.productId !== fp) return false;
-      if (ft && r.contentType !== ft) return false;
       if (fs && r.status !== fs) return false;
       if (fr && !(r.status === 'published' && r.retention === fr)) return false;
       if (q) {
@@ -320,51 +391,74 @@
     });
   }
 
+  var POST_HEAD = ['发布日期', '产品', '标题 / 内容摘要', 'Subreddit', '进度', '留存状态', '曝光', 'Upvotes', '评论数', '链接'];
+  var COMMENT_HEAD = ['发布日期', '产品', '评论内容摘要', 'Subreddit', '进度', '留存状态', '评论链接', '原帖链接'];
+
   function renderDetail() {
+    var isPost = state.detailType === 'post';
+    var heads = isPost ? POST_HEAD : COMMENT_HEAD;
+    $('detailHead').innerHTML = '<tr>' + heads.map(function (h, i) {
+      return '<th class="' + (i < 6 || (!isPost && i >= 6) ? 'left' : '') + '">' + h + '</th>';
+    }).join('') + '</tr>';
+    Array.prototype.forEach.call(document.querySelectorAll('.detail-tab'), function (b) {
+      b.classList.toggle('active', b.getAttribute('data-type') === state.detailType);
+    });
+    $('detailNote').innerHTML = isPost
+      ? '当前为 <b>📝 发帖 Posts</b> 明细。曝光 / Upvotes / 评论数<b>仅 Post 发帖有数据</b>；所有产品共用一个曝光目标，此处为逐条贡献量。'
+      : '当前为 <b>💬 评论 Comments</b> 明细。<b>评论没有曝光数据，也不参与曝光目标计算</b>，因此本表不含曝光列；查看曝光请切换到「📝 发帖 Posts」。';
+
     var all = filteredRecords();
     var shown = all.slice(0, state.detailLimit);
     $('detailCount').textContent = '共 ' + all.length + ' 条 · 显示 ' + shown.length + ' 条';
-    if (!shown.length) { $('detailBody').innerHTML = '<tr><td colspan="11" class="empty">没有匹配的记录</td></tr>'; $('moreBox').hidden = true; return; }
+    if (!shown.length) {
+      $('detailBody').innerHTML = '<tr><td colspan="' + heads.length + '" class="empty">没有匹配的记录</td></tr>';
+      $('moreBox').hidden = true; return;
+    }
     $('detailBody').innerHTML = shown.map(function (r) {
       var prod = (P.PRODUCTS.filter(function (p) { return p.id === r.productId; })[0] || { name: r.productRaw, color: '#94a3b8' });
-      var isPost = r.contentType === 'post';
       var title = r.title || r.body || '—';
-      var mainUrl = isPost ? r.urls.content : (r.urls.comment || r.urls.parent);
-      var linkHtml = '';
-      if (isPost) linkHtml = extLink(r.urls.content, '原帖');
-      else linkHtml = extLink(r.urls.comment || r.urls.parent, '评论') + (r.urls.parent ? ' / ' + extLink(r.urls.parent, '原帖') : '');
       var t = title.length > 132 ? title.slice(0, 132) + '…' : title;
-      var titleHtml = mainUrl ? '<a href="' + safeHref(mainUrl) + '" target="_blank" rel="noopener noreferrer">' + esc(t) + '</a>' : esc(t);
-      return '<tr>' +
+      var mainUrl = isPost ? r.urls.content : (r.urls.comment || r.urls.parent);
+      var titleHtml = safeHref(mainUrl)
+        ? '<a href="' + safeHref(mainUrl) + '" target="_blank" rel="noopener noreferrer">' + esc(t) + '</a>' : esc(t);
+      var html = '<tr>' +
         '<td class="left">' + shortDate(r.publishDate) + '</td>' +
         '<td class="left"><span class="prod-cell"><span class="dot" style="background:' + prod.color + '"></span>' + esc(prod.name) + '</span></td>' +
-        '<td class="left"><span class="type-tag ' + r.contentType + '">' + (isPost ? '发帖' : '评论') + '</span></td>' +
         '<td class="left title-cell">' + titleHtml + '</td>' +
         '<td class="left" style="font-size:11.5px">' + (r.subreddit ? esc(r.subreddit) : '<span class="num-dim">—</span>') + '</td>' +
         '<td class="left">' + (r.status === 'published' ? '<span class="badge retained" style="background:#eef3ff;color:#2f6bff">已发布</span>' : '<span class="badge review">已审核</span>') + '</td>' +
-        '<td class="left">' + badge(r.retention, r.status) + '</td>' +
-        '<td>' + (isPost && r.metrics.impressions !== null ? fmt(r.metrics.impressions) : '<span class="num-dim">—</span>') + '</td>' +
-        '<td>' + (isPost && r.metrics.upvotes !== null ? fmt(r.metrics.upvotes) : '<span class="num-dim">—</span>') + '</td>' +
-        '<td>' + (isPost && r.metrics.commentsReceived !== null ? fmt(r.metrics.commentsReceived) : '<span class="num-dim">—</span>') + '</td>' +
-        '<td class="left">' + linkHtml + '</td>' +
-      '</tr>';
+        '<td class="left">' + badge(r.retention, r.status) + '</td>';
+      if (isPost) {
+        html += '<td>' + (r.metrics.impressions !== null && r.metrics.impressions !== undefined ? fmt(r.metrics.impressions) : '<span class="num-dim">—</span>') + '</td>' +
+          '<td>' + (r.metrics.upvotes !== null && r.metrics.upvotes !== undefined ? fmt(r.metrics.upvotes) : '<span class="num-dim">—</span>') + '</td>' +
+          '<td>' + (r.metrics.commentsReceived !== null && r.metrics.commentsReceived !== undefined ? fmt(r.metrics.commentsReceived) : '<span class="num-dim">—</span>') + '</td>' +
+          '<td class="left">' + extLink(r.urls.content, '原帖') + '</td>';
+      } else {
+        html += '<td class="left">' + extLink(r.urls.comment, '评论') + '</td>' +
+          '<td class="left">' + extLink(r.urls.parent, '原帖') + '</td>';
+      }
+      return html + '</tr>';
     }).join('');
     $('moreBox').hidden = all.length <= state.detailLimit;
   }
 
   function renderFoot(ds) {
     var t = state.agg.totals;
-    var k = ds.kpi.byProduct.map(function (x) { return x.label + ' ' + x.posts + '/' + x.comments; }).join('、');
+    var subs = (ds.kpi.byProduct || []).map(function (x) {
+      return x.label + ' ' + (x.posts === null ? '—' : x.posts) + '/' + (x.comments === null ? '—' : x.comments);
+    }).join('、');
     var monthly = (ds.kpi.monthlyComments || []).map(function (m) { return m.month + '月 ' + m.comments + ' 条评论'; }).join('、');
     $('footNote').innerHTML =
       '<b>统计口径</b>' +
       '<ul>' +
-      '<li>实际发布数只计入进度为「已发布」的记录；「已审核」为待发布，单独展示不计入。</li>' +
-      '<li>留存率 = 已留存 7 天 ÷ (已留存 7 天 + 已被删)，排除发布未满 7 天的观察中样本，避免留存率随时间虚高/虚低。</li>' +
-      '<li>曝光（Total Impressions）仅发帖有数据；卡片与表格中的「留存帖曝光」只汇总已留存 7 天的帖子。全部已发布帖累计曝光（含被删帖删前快照）为 <b>' + fmt(t.impressionsAll) + '</b>。</li>' +
-      '<li>累计互动：Upvotes <b>' + fmt(t.upvotes) + '</b>，帖子收到评论 <b>' + fmt(t.commentsReceived) + '</b>。</li>' +
-      '<li>KPI 拆解沿用模板口径：<b>' + esc(k) + '</b>（发帖/评论），总目标 ' + fmt(t.targetPosts) + ' 帖 + ' + fmt(t.targetComments) + ' 评论，曝光目标 ' + fmt(t.impTargetMin) + '–' + fmt(t.impTargetMax) + '。Hy4 Flash、AMA 系列在模板中未单独设目标，显示为「—」；如需调整请在后台修改 KPI 配置。' + (monthly ? ' 月度评论目标：' + esc(monthly) + '。' : '') + '</li>' +
-      '<li>数据来源：' + esc(ds.meta.source_file || '—') + ' · 生成时间 ' + esc((ds.meta.generated_at || '').slice(0, 19).replace('T', ' ')) + ' UTC · 页面每次打开 / 刷新都会重新拉取加密数据文件，更新 Excel 并发布后看板自动同步。</li>' +
+      '<li><b>Post 发帖与 Comment 评论全程分开统计</b>：总览卡片、分产品表格、留存结构、发布节奏、逐条明细均按内容形式独立呈现，不产生跨形式合并合计。</li>' +
+      '<li><b>曝光（Total Impressions）仅统计 Post 发帖</b>：Comment 评论没有曝光数据，不参与曝光目标计算，也不出现在评论表格与评论明细中。「留存帖曝光」只汇总已留存 7 天的帖子；全部已发布帖累计曝光（含被删帖删前快照）为 <b>' + fmt(t.impressionsAll) + '</b>。</li>' +
+      '<li><b>曝光目标是全部产品共用的同一个目标 ' + fmt(t.impTargetMin) + '–' + fmt(t.impTargetMax) + '</b>，不按产品拆分；分产品表格中的曝光只是各产品对该共用目标的贡献量。达成进度 = 已留存 7 天 Post 曝光之和 ÷ 共用目标下限。</li>' +
+      '<li><b>总目标为全项目口径</b>：发帖 <b>' + fmt(t.targetPosts) + '</b> 篇 / 评论 <b>' + fmt(t.targetComments) + '</b> 条。分产品小项目标只是内部分配额，<b>可在后台灵活调整、允许加总不等于总目标</b>；当前小项合计发帖 ' + fmt(t.targetPostsSum) + ' / 评论 ' + fmt(t.targetCommentsSum) + '。整体达成率始终按总目标计算。</li>' +
+      '<li>实际发布只计入进度为「已发布」的记录；「已审核」为待发布，单独标注不计入。留存率 = 已留存 7 天 ÷ (已留存 7 天 + 已被删)，排除发布未满 7 天的观察中样本。</li>' +
+      '<li>当前小项目标拆解：<b>' + esc(subs) + '</b>（发帖/评论）。Hy4 Flash、AMA 系列如未单独设目标显示「—」；在后台「分产品小项目标」中可直接调整。' + (monthly ? ' 月度评论目标：' + esc(monthly) + '。' : '') + '</li>' +
+      '<li>累计互动：Upvotes <b>' + fmt(t.upvotes) + '</b>，帖子收到评论 <b>' + fmt(t.commentsReceived) + '</b>（均为 Post 口径）。</li>' +
+      '<li>数据来源：' + esc(ds.meta.source_file || '—') + ' · 生成时间 ' + esc((ds.meta.generated_at || '').slice(0, 19).replace('T', ' ')) + ' UTC · 页面打开 / 刷新 / 每 2 分钟自动拉取加密数据文件，更新数据并发布后看板自动同步。</li>' +
       '</ul>';
   }
 
@@ -373,18 +467,21 @@
     $('unlockBtn').addEventListener('click', doUnlock);
     $('pw').addEventListener('keydown', function (e) { if (e.key === 'Enter') doUnlock(); });
     $('refreshBtn').addEventListener('click', function () { refresh(false); });
-    $('lockBtn').addEventListener('click', function () {
-      sessionStorage.clear(); location.reload();
+    $('lockBtn').addEventListener('click', function () { sessionStorage.clear(); location.reload(); });
+    Array.prototype.forEach.call(document.querySelectorAll('.detail-tab'), function (b) {
+      b.addEventListener('click', function () {
+        state.detailType = b.getAttribute('data-type');
+        state.detailLimit = 25;
+        renderDetail();
+      });
     });
-    ['fProduct', 'fType', 'fStatus', 'fRetention'].forEach(function (id) {
+    ['fProduct', 'fStatus', 'fRetention'].forEach(function (id) {
       $(id).addEventListener('change', function () { state.detailLimit = 25; renderDetail(); });
     });
     $('fSearch').addEventListener('input', function () { state.detailLimit = 25; renderDetail(); });
     $('moreBtn').addEventListener('click', function () { state.detailLimit += 25; renderDetail(); });
     boot();
-    /* silent auto-sync every 2 minutes while the page stays open */
     setInterval(function () { if (state.keyBytes) refresh(true); }, 120000);
-    /* re-sync when the tab becomes visible again */
     document.addEventListener('visibilitychange', function () {
       if (!document.hidden && state.keyBytes) refresh(true);
     });

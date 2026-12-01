@@ -177,12 +177,55 @@
     $('kpiComments').value = k.comments === null || k.comments === undefined ? '' : k.comments;
     $('kpiImpMin').value = k.impressions_min ? k.impressions_min / 10000 : '';
     $('kpiImpMax').value = k.impressions_max ? k.impressions_max / 10000 : '';
+    renderSubTargets();
     state.kpiDirty = false;
+  }
+
+  /* Flexible per-product sub-targets. They are only an internal allocation:
+   * they may be changed freely and need not add up to the fixed overall target. */
+  function renderSubTargets() {
+    var map = {}, labels = {};
+    ((state.ds && state.ds.kpi && state.ds.kpi.byProduct) || []).forEach(function (k) {
+      map[k.productId] = k; labels[k.productId] = k.label;
+    });
+    $('subTargetBody').innerHTML = P.PRODUCTS.map(function (p) {
+      var k = map[p.id] || {};
+      var pv = (k.posts === null || k.posts === undefined) ? '' : k.posts;
+      var cv = (k.comments === null || k.comments === undefined) ? '' : k.comments;
+      return '<tr' + (map[p.id] ? '' : ' class="sub-empty"') + '>' +
+        '<td class="left"><span class="prod-cell"><span class="dot" style="background:' + p.color + '"></span>' +
+        esc(p.name) + '</span></td>' +
+        '<td><input class="sub-input" type="number" min="0" data-pid="' + p.id + '" data-kind="posts" value="' + pv + '" placeholder="—"></td>' +
+        '<td><input class="sub-input" type="number" min="0" data-pid="' + p.id + '" data-kind="comments" value="' + cv + '" placeholder="—"></td>' +
+        '</tr>';
+    }).join('');
+    updateSubNote();
+  }
+
+  function updateSubNote() {
+    var ps = 0, cs = 0;
+    Array.prototype.forEach.call(document.querySelectorAll('.sub-input'), function (i) {
+      var v = Number(i.value);
+      if (i.value !== '' && isFinite(v)) { if (i.getAttribute('data-kind') === 'posts') ps += v; else cs += v; }
+    });
+    var tp = Number($('kpiPosts').value) || 0, tc = Number($('kpiComments').value) || 0;
+    var dp = tp - ps, dc = tc - cs;
+    function diffText(d, label) {
+      if (!d) return '';
+      return label + ' ' + (d > 0 ? '+' : '') + d + (d > 0 ? ' 未分配额度' : ' 超额分配');
+    }
+    var diffs = [diffText(dp, '发帖'), diffText(dc, '评论')].filter(Boolean);
+    $('subTargetNote').innerHTML = '小项合计：发帖 <b>' + fmt(ps) + '</b> 篇 / 评论 <b>' + fmt(cs) + '</b> 条' +
+      ' · 全项目总目标：发帖 <b>' + fmt(tp) + '</b> / 评论 <b>' + fmt(tc) + '</b>' +
+      (diffs.length ? ' · <b>差额</b> ' + diffs.join(' / ') + '（不影响总目标，看板达成率按总目标计算）'
+        : ' · 当前小项与总目标一致');
   }
 
   /* ---------- step 2 : load data ---------- */
   function applyKpiFromInputs(ds) {
     if (!state.kpiDirty) return ds;
+    if (!ds.kpi) ds.kpi = { total: {}, byProduct: [], monthlyComments: [] };
+    if (!ds.kpi.total) ds.kpi.total = {};
     var t = ds.kpi.total;
     var p = Number($('kpiPosts').value), c = Number($('kpiComments').value);
     var lo = Number($('kpiImpMin').value), hi = Number($('kpiImpMax').value);
@@ -190,6 +233,24 @@
     if ($('kpiComments').value !== '' && isFinite(c)) t.comments = c;
     if ($('kpiImpMin').value !== '' && isFinite(lo)) t.impressions_min = Math.round(lo * 10000);
     if ($('kpiImpMax').value !== '' && isFinite(hi)) t.impressions_max = Math.round(hi * 10000);
+
+    var inputs = document.querySelectorAll('.sub-input');
+    if (inputs.length) {
+      var byP = [], seen = {};
+      Array.prototype.forEach.call(inputs, function (i) {
+        var pid = i.getAttribute('data-pid');
+        if (seen[pid]) return;
+        seen[pid] = 1;
+        var pi = document.querySelector('.sub-input[data-pid="' + pid + '"][data-kind="posts"]');
+        var ci = document.querySelector('.sub-input[data-pid="' + pid + '"][data-kind="comments"]');
+        var pv = (pi && pi.value !== '' && isFinite(Number(pi.value))) ? Number(pi.value) : null;
+        var cv = (ci && ci.value !== '' && isFinite(Number(ci.value))) ? Number(ci.value) : null;
+        if (pv === null && cv === null) return;
+        var prod = P.PRODUCTS.filter(function (x) { return x.id === pid; })[0] || { name: pid };
+        byP.push({ productId: pid, label: prod.name, posts: pv, comments: cv });
+      });
+      ds.kpi.byProduct = byP;
+    }
     return ds;
   }
 
@@ -199,6 +260,7 @@
     ds.meta.generated_at = new Date().toISOString();
     ds.meta.data_as_of = new Date().toISOString().slice(0, 10);
     state.ds = ds;
+    fillKpiInputs();
     buildKeyIndex();
     preview();
     renderEditTable();
@@ -251,7 +313,8 @@
     state.ds = ds;
     preview();
     renderEditTable();
-    msg('dataMsg', '✓ KPI 目标已更新（发布后生效）', 'ok');
+    updateSubNote();
+    msg('dataMsg', '✓ 总目标、共用曝光目标与分产品小项目标已更新（发布后生效）', 'ok');
   }
 
   function keepData() {
@@ -262,7 +325,8 @@
     if (!state.ds) return;
     var a = P.aggregate(state.ds), t = a.totals;
     $('sTotal').textContent = fmt(state.ds.records.length);
-    $('sPub').textContent = fmt(t.published);
+    $('sPosts').textContent = fmt(t.posts);
+    $('sComments').textContent = fmt(t.comments);
     $('sRet').textContent = fmt(t.retained);
     $('sDel').textContent = fmt(t.deleted);
     $('sImp').textContent = fmt(t.impressionsRetained);
@@ -388,6 +452,7 @@
     var key = normKey(rec); state.keyById[id] = key;
     corrections().push({ key: key, isNew: true, fields: {}, record: JSON.parse(JSON.stringify(rec)) });
     ['eProduct', 'eType', 'eRet', 'eOnly', 'eSearch'].forEach(function (i) { $(i).value = ''; });
+    syncEditTabs();
     state.editLimit = Math.max(state.editLimit, 20);
     preview(); renderEditTable();
     msg('editMsg', '✓ 已新增一条空白发帖记录，请在上表中填写标题、版块、留存状态与曝光。', 'ok');
@@ -400,11 +465,16 @@
 
   /* mark KPI inputs as user-edited */
   function markDirty() { state.kpiDirty = true; }
+  function syncEditTabs() {
+    Array.prototype.forEach.call(document.querySelectorAll('.edit-tab'), function (b) {
+      b.classList.toggle('active', (b.getAttribute('data-etype') || '') === ($('eType').value || ''));
+    });
+  }
 
   /* ---------- step 3 : encrypt & publish ---------- */
   async function buildEncrypted() {
     if (!state.unlocked || !state.ds) throw new Error('请先完成第 1 步解锁');
-    var ds = JSON.parse(JSON.stringify(state.ds));
+    var ds = applyKpiFromInputs(JSON.parse(JSON.stringify(state.ds)));
     ds.meta.generated_at = new Date().toISOString();
     ds.meta.data_as_of = new Date().toISOString().slice(0, 10);
     var newPw = $('newPw').value;
@@ -504,7 +574,18 @@
     $('applyJsonBtn').addEventListener('click', applyJson);
     $('applyKpiBtn').addEventListener('click', applyKpi);
     ['kpiPosts', 'kpiComments', 'kpiImpMin', 'kpiImpMax'].forEach(function (id) {
-      $(id).addEventListener('input', markDirty);
+      $(id).addEventListener('input', function () { markDirty(); updateSubNote(); });
+    });
+    $('subTargetBody').addEventListener('input', function (e) {
+      if (!e.target.classList.contains('sub-input')) return;
+      markDirty(); updateSubNote();
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.edit-tab'), function (b) {
+      b.addEventListener('click', function () {
+        $('eType').value = b.getAttribute('data-etype') || '';
+        syncEditTabs();
+        state.editLimit = 20; renderEditTable();
+      });
     });
     ['eProduct', 'eType', 'eRet', 'eOnly'].forEach(function (id) {
       $(id).addEventListener('change', function () { state.editLimit = 20; renderEditTable(); });
