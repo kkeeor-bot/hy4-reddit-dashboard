@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>数据更新后台 · Hy4 Reddit Dashboard</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <script src="vendor/xlsx.full.min.js"></script>
+  <script src="assets/pipeline.js"></script>
+  <script src="assets/admin.js" defer></script>
+</head>
+<body>
+<div class="admin-wrap">
+
+  <div class="admin-head">
+    <div class="brand-mark">Hy</div>
+    <h1>数据更新后台</h1>
+    <span style="margin-left:auto"><a class="btn-ghost" href="index.html">← 返回看板</a></span>
+  </div>
+  <p class="admin-lead">上传新版 Excel → 自动解析 → 重新加密 → 发布到 GitHub。看板会自动读取最新数据，无需改动任何代码。</p>
+
+  <!-- STEP 1 -->
+  <div class="admin-card">
+    <h2><span class="step-num">1</span> 验证访问密码</h2>
+    <p class="desc">后台需要先用现有密码解开当前数据文件，才能保留原有口径并安全发布。</p>
+    <div class="row-2">
+      <div class="field">
+        <label>当前访问密码</label>
+        <input id="adminPw" type="password" placeholder="输入看板访问密码" autocomplete="current-password">
+      </div>
+      <div class="field">
+        <label>&nbsp;</label>
+        <button id="unlockAdmin" class="btn solid" style="height:37px">验证并载入当前数据</button>
+      </div>
+    </div>
+    <div id="unlockMsg" class="msg info">未解锁</div>
+  </div>
+
+  <!-- STEP 2 -->
+  <div class="admin-card" id="step2" hidden>
+    <h2><span class="step-num">2</span> 载入新数据</h2>
+    <p class="desc">推荐：直接上传更新后的数据模板 Excel，系统会自动识别 Posts / Comments 区块、KPI 目标与删帖补发清单。</p>
+    <label class="upload" id="dropZone">
+      <div class="big">点击选择或拖拽 .xlsx 文件到这里</div>
+      <div class="small">支持《【dashboard数据模版】腾讯Hy4-Reddit平台内容发布.xlsx》及其后续更新版本 · 文件只在本地浏览器解析，不会上传</div>
+      <input id="fileInput" type="file" accept=".xlsx,.xlsm,.xls">
+    </label>
+    <div class="btn-row">
+      <button id="keepDataBtn" class="btn">沿用当前数据（仅改密码 / KPI）</button>
+      <button id="loadJsonBtn" class="btn">载入当前 JSON 到编辑框</button>
+      <button id="applyJsonBtn" class="btn">应用编辑框 JSON</button>
+    </div>
+
+    <div class="field" style="margin-top:18px">
+      <label>高级：直接编辑数据 JSON <span class="tip">（可手工修正产品、留存状态或 KPI 拆解）</span></label>
+      <textarea id="jsonEditor" spellcheck="false" placeholder="点击「载入当前 JSON 到编辑框」查看完整数据结构"></textarea>
+    </div>
+
+    <div class="row-2" style="margin-top:6px">
+      <div class="field"><label>发帖总 KPI（条）</label><input id="kpiPosts" type="number" min="0"></div>
+      <div class="field"><label>评论总 KPI（条）</label><input id="kpiComments" type="number" min="0"></div>
+    </div>
+    <div class="row-2">
+      <div class="field"><label>曝光目标下限（万）</label><input id="kpiImpMin" type="number" min="0" step="1"></div>
+      <div class="field"><label>曝光目标上限（万）</label><input id="kpiImpMax" type="number" min="0" step="1"></div>
+    </div>
+    <div class="btn-row"><button id="applyKpiBtn" class="btn">应用 KPI 数值</button></div>
+    <div id="dataMsg" class="msg info"></div>
+
+    <div class="stat-strip" id="statStrip">
+      <div><div class="k">总记录</div><div class="v" id="sTotal">—</div></div>
+      <div><div class="k">已发布</div><div class="v" id="sPub">—</div></div>
+      <div><div class="k">已留存</div><div class="v" id="sRet">—</div></div>
+      <div><div class="k">已被删</div><div class="v" id="sDel">—</div></div>
+      <div><div class="k">留存曝光</div><div class="v" id="sImp">—</div></div>
+    </div>
+  </div>
+
+  <!-- STEP 3 -->
+  <div class="admin-card" id="step3" hidden>
+    <h2><span class="step-num">3</span> 加密与发布</h2>
+    <p class="desc">发布后 GitHub Pages 会在约 30–60 秒内重新构建；看板打开 / 刷新 / 每 2 分钟自动同步最新数据。</p>
+
+    <div class="field">
+      <label>设置新访问密码 <span class="tip">（留空 = 保持当前密码不变；填写后所有访客需使用新密码）</span></label>
+      <input id="newPw" type="password" placeholder="留空则不修改密码" autocomplete="new-password">
+    </div>
+
+    <div class="warn-box">
+      <b>关于访问令牌：</b>令牌只在此页面内存中使用、不会保存、不会写入仓库。请优先使用仅授权本仓库、仅含 <b>Contents: read &amp; write</b> 权限的 fine-grained token；发布完成后可在 GitHub 设置中撤销。若不愿在此输入令牌，可下载 <code>data.enc</code> 后在 GitHub 网页端手动替换同名文件。
+    </div>
+
+    <div class="row-2" style="margin-top:16px">
+      <div class="field"><label>GitHub 用户名</label><input id="ghOwner" value="kkeeor-bot"></div>
+      <div class="field"><label>仓库名</label><input id="ghRepo" value="hy4-reddit-dashboard"></div>
+    </div>
+    <div class="row-2">
+      <div class="field"><label>分支</label><input id="ghBranch" value="main"></div>
+      <div class="field"><label>Personal Access Token</label><input id="ghToken" type="password" placeholder="ghp_… 或 github_pat_…" autocomplete="off"></div>
+    </div>
+    <div class="btn-row">
+      <button id="publishBtn" class="btn solid">加密并发布到 GitHub</button>
+      <button id="downloadBtn" class="btn">仅下载 data.enc</button>
+    </div>
+    <div id="pubMsg" class="msg info"></div>
+  </div>
+
+  <div class="foot" style="margin-top:20px">
+    <b>工作流程：</b>在原 Excel 模板中追加 / 修改数据行 → 保存 → 回到本页上传 → 核对预览数字 → 发布 → 看板自动更新。<br>
+    <b>注意：</b>Excel 中「Posts」「Comments」两个区块的标题行请保留，新增数据行直接插入各自区块内即可；「已审核」不计入实际发布；曝光空值代表未采集，不会被当作 0。
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+</body>
+</html>

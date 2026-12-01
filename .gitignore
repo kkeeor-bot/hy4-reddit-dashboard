@@ -1,0 +1,13 @@
+# NEVER commit plaintext data, tokens, or local env files
+tools/data.plain.json
+*.plain.json
+*.xlsx
+*.xls
+*.env
+.env
+.env.*
+*token*
+*password*
+~$*
+.DS_Store
+node_modules/

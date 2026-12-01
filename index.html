@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Hy4 · Reddit UGC 内容投放看板</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <script src="assets/pipeline.js" defer></script>
+  <script src="assets/app.js" defer></script>
+</head>
+<body>
+
+<!-- ============ password gate ============ -->
+<div id="gate" class="gate">
+  <div>
+    <div class="gate-card" id="gateCard">
+      <div class="gate-mark">Hy</div>
+      <h1>Hy4 · Reddit UGC 内容投放看板</h1>
+      <p class="sub">Tencent / Reddit UGC Campaign Dashboard</p>
+      <input id="pw" class="gate-input" type="password" placeholder="请输入访问密码" autocomplete="current-password" autofocus>
+      <button id="unlockBtn" class="btn-primary">进入看板</button>
+      <p id="gateError" class="gate-error"></p>
+      <p class="gate-note">数据文件以 AES-256-GCM 加密存储，密码仅在您的浏览器本地用于解密，不会上传或记录。<br>如需更新数据或更改密码，请打开后台管理页 <span class="code-link">/admin.html</span>。</p>
+    </div>
+    <p class="gate-foot">© Tencent Hy4 Reddit UGC · Confidential</p>
+  </div>
+</div>
+
+<!-- ============ dashboard ============ -->
+<div id="dashboard" hidden>
+  <header class="topbar">
+    <div class="topbar-in">
+      <div class="brand">
+        <div class="brand-mark">Hy</div>
+        <div>
+          <h1>Hy4 · Reddit UGC 内容投放看板</h1>
+          <p id="subTitle">Tencent · Reddit · Hy4 / Hy4 Flash / WorkBuddy / AMA</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <span class="stamp">数据截至 <b id="stampDate">—</b></span>
+        <button id="refreshBtn" class="btn-ghost" title="重新拉取最新数据">↻ 刷新数据</button>
+        <button id="lockBtn" class="btn-ghost" title="清除本地密钥并锁定">🔒 锁定</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="kpi-grid" id="kpiGrid"></div>
+
+    <section class="section">
+      <div class="section-head">
+        <h2>KPI 达成与留存 · 产品 × 内容形式</h2>
+        <span class="hint">口径：实际发布 = 进度「已发布」；留存率 = 已留存7天 ÷ (已留存7天 + 已被删)</span>
+      </div>
+      <div class="panel table-scroll">
+        <table id="mainTable">
+          <thead>
+            <tr>
+              <th class="left">产品</th><th class="left">形式</th>
+              <th>KPI 目标</th><th>实际发布</th><th>达成率</th>
+              <th>已留存 7 天</th><th>未满 7 天</th><th>已被删</th>
+              <th>留存率</th><th>留存帖曝光</th><th>篇均曝光</th>
+            </tr>
+          </thead>
+          <tbody id="mainBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <h2>投放健康度</h2>
+        <span class="hint">按产品看留存结构，按周看发布节奏</span>
+      </div>
+      <div class="two-col">
+        <div class="panel panel-pad">
+          <p class="panel-title">各产品留存结构</p>
+          <p class="panel-sub">发帖 + 评论，已发布内容的最终状态分布</p>
+          <div id="retentionBars"></div>
+          <div class="legend">
+            <span><i style="background:#2ca873"></i>已留存 7 天</span>
+            <span><i style="background:#f0b45c"></i>发布未满 7 天</span>
+            <span><i style="background:#e26872"></i>已被删 / 过滤</span>
+          </div>
+        </div>
+        <div class="panel panel-pad">
+          <p class="panel-title">发布节奏 · 按周</p>
+          <p class="panel-sub">每周实际发布数 与 其中已留存 7 天的内容数</p>
+          <div id="weekChart" class="chart"></div>
+          <div class="chart-legend">
+            <span><i style="background:#c9d8ff"></i>实际发布</span>
+            <span><i style="background:#2f6bff"></i>已留存 7 天</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <h2>删帖补发追踪</h2>
+        <span class="hint" id="trackerHint"></span>
+      </div>
+      <div class="panel table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th class="left">送审批次</th><th class="left">产品</th>
+              <th class="left">Post 标题</th><th class="left">Subreddit</th>
+              <th>发布日期</th><th>删前曝光</th><th class="left">状态</th><th class="left">链接</th>
+            </tr>
+          </thead>
+          <tbody id="trackerBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <h2>发布明细</h2>
+        <span class="hint">逐条内容：KPI 之外的所有发帖与评论记录</span>
+      </div>
+      <div class="panel">
+        <div class="filters">
+          <select id="fProduct"><option value="">全部产品</option></select>
+          <select id="fType">
+            <option value="">全部形式</option><option value="post">发帖</option><option value="comment">评论</option>
+          </select>
+          <select id="fStatus">
+            <option value="">全部状态</option><option value="published">已发布</option><option value="in_review">已审核待发布</option>
+          </select>
+          <select id="fRetention">
+            <option value="">全部留存状态</option><option value="retained">已留存7天</option>
+            <option value="pending">未满7天</option><option value="deleted">已被删</option>
+          </select>
+          <input id="fSearch" type="search" placeholder="搜索标题 / 版块 / 内容…">
+          <span class="filter-count" id="detailCount"></span>
+        </div>
+        <div class="detail-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th class="left">发布日期</th><th class="left">产品</th><th class="left">形式</th>
+                <th class="left">标题 / 内容摘要</th><th class="left">Subreddit</th>
+                <th class="left">进度</th><th class="left">留存状态</th>
+                <th>曝光</th><th>Upvotes</th><th>评论数</th><th class="left">链接</th>
+              </tr>
+            </thead>
+            <tbody id="detailBody"></tbody>
+          </table>
+        </div>
+        <div class="more-box" id="moreBox" hidden><button class="btn" id="moreBtn">加载更多</button></div>
+      </div>
+    </section>
+
+    <div class="foot" id="footNote"></div>
+  </main>
+</div>
+
+<div id="toast" class="toast"></div>
+
+</body>
+</html>
