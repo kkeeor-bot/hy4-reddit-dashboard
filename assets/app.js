@@ -16,6 +16,18 @@
  */
 (function () {
   'use strict';
+
+  /* Guard against a stale cached index.html paired with a newer app.js:
+     one cache-busting reload repairs the mismatch, and the session flag
+     prevents a reload loop if the HTML really is that old. */
+  if (!document.getElementById('fSort')) {
+    if (!sessionStorage.getItem('hy4_dom_fix')) {
+      sessionStorage.setItem('hy4_dom_fix', '1');
+      location.replace(location.pathname + '?_fix=' + Date.now());
+      return;
+    }
+  }
+
   var P = window.HY4Pipeline;
   var SESSION_KEY = 'hy4_dash_key';
   var SESSION_SALT = 'hy4_dash_salt';

@@ -1,13 +1,37 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-build="b9201208">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <title>Hy4 · Reddit UGC 内容投放看板</title>
-  <link rel="stylesheet" href="assets/style.css">
-  <script src="assets/pipeline.js" defer></script>
-  <script src="assets/app.js" defer></script>
+  <script>
+  /* GitHub Pages caches HTML for 10 minutes. If this cached copy is older than
+     the deployed build, silently reload once through a cache-busting URL. */
+  (function () {
+    var mine = document.documentElement.getAttribute('data-build');
+    var page = location.pathname.split('/').pop() || 'index.html';
+    function check() {
+      fetch(page + '?_=' + Date.now(), { cache: 'no-store' })
+        .then(function (r) { return r.text(); })
+        .then(function (t) {
+          var m = t.match(/data-build="([^"]+)"/);
+          if (!m || !mine || m[1] === mine) return;
+          var flag = 'hy4_build_' + m[1];
+          if (sessionStorage.getItem(flag)) return;
+          sessionStorage.setItem(flag, '1');
+          location.replace(page + '?_=' + Date.now());
+        })
+        .catch(function () {});
+    }
+    setTimeout(check, 1500);
+    setInterval(check, 60000);
+  })();
+  </script>
+  <link rel="stylesheet" href="assets/style.css?v=e01b62b7ea">
+  <script src="assets/pipeline.js?v=8f450609ba" defer></script>
+  <script src="assets/app.js?v=a467e4708a" defer></script>
 </head>
 <body>
 

@@ -58,6 +58,19 @@
 6. GitHub Pages 约 30–60 秒后完成构建。看板每次打开、点「刷新数据」、切换标签页或每 2 分钟都会自动重新拉取 `data.enc`，数字随之更新。
 
 > 若修改了访问密码，盐值会变化，所有访客（含已打开页面的会话）需用新密码重新进入一次。
+>
+> 只更新 `data.enc` 不会碰到缓存问题：数据请求带 `cache: 'no-store'` 与时间戳。
+
+## 改代码后的发布（含静态资源）
+
+GitHub Pages 给 HTML / JS / CSS 下发 `Cache-Control: max-age=600`。若资源 URL 不带版本，部署后 10 分钟内浏览器可能仍用旧的 `app.js` 配新的 `index.html`，造成排序失效、明细表空白、附录不渲染等错配症状。因此：
+
+```bash
+node tools/bump-assets.cjs   # 给所有 JS/CSS 引用打上内容 Hash，并写入 <html data-build="">
+git add -A && git commit -m "..." && git push origin main
+```
+
+脚本幂等，只在实际改动的资源上换 URL。页面另外内置两层自愈：检测到 `data-build` 落后于线上版本时自动用带随机参数的 URL 重载一次；`app.js` 发现关键控件缺失时也会重载一次（均有 session 标记防循环）。极端情况下手动 `Ctrl+Shift+R` 强制刷新一次即可。
 
 ## 本地重新生成初始数据（可选）
 
@@ -79,4 +92,5 @@ assets/admin.js       后台逻辑
 assets/style.css      样式
 vendor/               SheetJS（本地托管，无需 CDN）
 tools/build.cjs       本地构建脚本
+tools/bump-assets.cjs 发布前给静态资源 URL 打内容 Hash（防缓存错配）
 ```
