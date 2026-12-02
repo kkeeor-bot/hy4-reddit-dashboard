@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN" data-build="f5b91db8">
+<html lang="zh-CN" data-build="ca9f00b1">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -28,10 +28,10 @@
     setInterval(check, 60000);
   })();
   </script>
-  <link rel="stylesheet" href="assets/style.css?v=d94cf693c8">
+  <link rel="stylesheet" href="assets/style.css?v=d7cdf87f57">
   <script src="vendor/xlsx.full.min.js?v=c9506197ca"></script>
   <script src="assets/pipeline.js?v=eb0ed29e96"></script>
-  <script src="assets/admin.js?v=06f8176228" defer></script>
+  <script src="assets/admin.js?v=1fb30f2aa5" defer></script>
 </head>
 <body>
 <div class="admin-wrap">
@@ -103,7 +103,7 @@
 
   <!-- STEP 3 : correction -->
   <div class="admin-card" id="stepCorrect" hidden>
-    <h2>逐条校准 <span class="h2-sub">点单元格直接改</span></h2>
+    <h2>逐条校准 <span class="h2-sub">点单元格直接改 · 改为「已发布」后在右侧补链接</span></h2>
     <div class="edit-tabs">
       <button class="edit-tab active" data-etype="">全部</button>
       <button class="edit-tab" data-etype="post">📝 发帖 Posts</button>
@@ -114,8 +114,9 @@
       <input type="hidden" id="eType" value="">
       <select id="eRet"><option value="">全部留存状态</option><option value="retained">已留存7天</option><option value="pending">未满7天</option><option value="deleted">已被删</option></select>
       <select id="eStatus"><option value="">全部进度</option><option value="published">已发布</option><option value="in_review">已审核</option><option value="draft">草稿</option></select>
-      <select id="eOnly"><option value="">全部记录</option><option value="edited">仅看已校正</option></select>
+      <select id="eOnly"><option value="">全部记录</option><option value="edited">仅看已校正</option><option value="missing_url">⚠ 仅看待补链接</option></select>
       <input id="eSearch" type="search" placeholder="搜索标题 / 版块 / 记录号 / 链接…">
+      <button id="linkAlert" class="link-alert" hidden title="筛选出已发布但还没填链接的记录"></button>
       <span class="count" id="eCount"></span>
     </div>
 
@@ -126,7 +127,19 @@
       <label>产品 / 活动 <select id="bProduct"><option value="">不改</option></select></label>
       <label>进度 <select id="bStatus"><option value="">不改</option><option value="published">已发布</option><option value="in_review">已审核</option><option value="draft">草稿</option></select></label>
       <button id="bApply" class="btn solid">应用</button>
+      <button id="bPaste" class="btn">批量粘贴链接</button>
       <button id="bCancel" class="btn">取消选择</button>
+    </div>
+
+    <div class="paste-box" id="pasteBox" hidden>
+      <div class="pb-head"><b>批量粘贴发布链接</b><span>每行一条，按下列选中顺序一一对应；从 Excel 连同标题一起复制也能自动提取链接，留空行表示跳过该条。</span></div>
+      <div class="pb-list" id="pasteList"></div>
+      <textarea id="pasteUrls" rows="6" placeholder="https://www.reddit.com/r/…&#10;https://www.reddit.com/r/…&#10;https://www.reddit.com/r/…"></textarea>
+      <div class="pb-actions">
+        <button id="pasteApply" class="btn solid">填入链接</button>
+        <button id="pasteCancel" class="btn">取消</button>
+        <span id="pasteNote" class="pb-note"></span>
+      </div>
     </div>
 
     <div class="edit-scroll">
@@ -136,7 +149,7 @@
             <th class="c-check"><input type="checkbox" id="eAll" title="全选当前筛选结果"></th>
             <th class="left">发布日期</th><th class="left">产品 / 活动</th>
             <th class="left">标题 / 内容摘要</th><th class="left">Subreddit</th>
-            <th class="left">进度</th><th class="left">留存状态</th>
+            <th class="left">进度</th><th class="left">发布链接</th><th class="left">留存状态</th>
             <th class="right" title="留空 = 未采集，不要填 0">曝光</th>
             <th class="right" title="留空 = 未采集，不要填 0">Upvotes</th>
             <th class="right" title="留空 = 未采集，不要填 0">评论数</th>

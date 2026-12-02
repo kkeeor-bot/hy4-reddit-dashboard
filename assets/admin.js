@@ -52,12 +52,12 @@
   var FIELD_LABEL = {
     productId: '产品', title: '标题', subreddit: '版块', status: '进度',
     retention: '留存状态', publishDate: '发布日期', impressions: '曝光',
-    upvotes: 'Upvotes', commentsReceived: '评论数', contentUrl: '内容链接', parentUrl: '原帖链接'
+    upvotes: 'Upvotes', commentsReceived: '评论数', contentUrl: '发布链接', parentUrl: '原帖链接'
   };
   var DIFF_FIELDS = [
-    ['status', '进度'], ['retention', '留存'], ['impressions', '曝光'],
-    ['upvotes', 'Upvotes'], ['commentsReceived', '评论数'], ['title', '标题'],
-    ['subreddit', '版块'], ['productId', '产品'], ['publishDate', '日期']
+    ['status', '进度'], ['retention', '留存'], ['contentUrl', '发布链接'], ['parentUrl', '原帖链接'],
+    ['impressions', '曝光'], ['upvotes', 'Upvotes'], ['commentsReceived', '评论数'],
+    ['title', '标题'], ['subreddit', '版块'], ['productId', '产品'], ['publishDate', '日期']
   ];
 
   function normKey(r) {
@@ -88,6 +88,17 @@
     if (v === '' || v === null || v === undefined) return null;
     var n = Number(String(v).replace(/[,，\s]/g, ''));
     return isFinite(n) ? n : null;
+  }
+  /* Dashboard links are only clickable when they start with http(s)://.
+   * Accept bare reddit.com/... pastes, but leave half-typed text untouched. */
+  function normalizeUrl(v) {
+    var s = String(v === null || v === undefined ? '' : v).trim().replace(/[\r\n\t]/g, '');
+    if (!s) return '';
+    if (/^https?:\/\//i.test(s)) return s;
+    if (!/\s/.test(s) && /^(?:www\.|[\w-]+(?:\.[\w-]+)+)(?:\/|:|\?|$)/i.test(s)) {
+      return 'https://' + s.replace(/^\/+/, '');
+    }
+    return s;
   }
   function readField(rec, field) {
     switch (field) {
@@ -124,12 +135,26 @@
       case 'impressions': rec.metrics.impressions = toNumOrNull(raw); break;
       case 'upvotes': rec.metrics.upvotes = toNumOrNull(raw); break;
       case 'commentsReceived': rec.metrics.commentsReceived = toNumOrNull(raw); break;
-      case 'contentUrl':
-        if (rec.contentType === 'post') rec.urls.content = String(raw || '');
-        else { rec.urls.comment = String(raw || ''); rec.urls.content = String(raw || ''); }
+      case 'contentUrl': {
+        var u = normalizeUrl(raw);
+        if (rec.contentType === 'post') rec.urls.content = u;
+        else { rec.urls.comment = u; rec.urls.content = u; }
         break;
-      case 'parentUrl': rec.urls.parent = String(raw || ''); break;
+      }
+      case 'parentUrl': rec.urls.parent = normalizeUrl(raw); break;
     }
+  }
+  /* A published record needs at least one usable link. Comments may legitimately
+   * carry only the parent-post URL; deleted posts are excluded from the reminder. */
+  function hasLink(r) {
+    var u = r.urls || {};
+    return r.contentType === 'post' ? !!u.content : !!(u.comment || u.parent);
+  }
+  function isMissingLink(r) {
+    return r.status === 'published' && r.retention !== 'deleted' && !hasLink(r);
+  }
+  function missingLinks() {
+    return ((state.ds && state.ds.records) || []).filter(isMissingLink);
   }
   function applyFields(rec, fields) {
     Object.keys(fields || {}).forEach(function (f) { writeField(rec, f, fields[f]); });
@@ -573,6 +598,7 @@
       if (fr && r.retention !== fr) return false;
       if (fs && r.status !== fs) return false;
       if (only === 'edited' && !cm[state.keyById[r.id] || normKey(r)]) return false;
+      if (only === 'missing_url' && !isMissingLink(r)) return false;
       if (q) {
         var hay = (String(r.title || '') + ' ' + String(r.subreddit || '') + ' ' + String(r.id || '') +
           ' ' + String(r.urls && r.urls.content || '') + ' ' + String(r.urls && r.urls.parent || '')).toLowerCase();
@@ -592,19 +618,77 @@
   function inputHtml(field, value, cls) {
     return '<input class="cell-input ' + cls + '" data-field="' + field + '" value="' + esc(value) + '">';
   }
+  /* A persistent, always-visible link column: switching a record from "已审核"
+   * to "已发布" must not require hunting inside a collapsed detail row. */
+  function linkCellHtml(r) {
+    var u = readField(r, 'contentUrl'), miss = isMissingLink(r);
+    var open = /^https?:\/\//i.test(u)
+      ? '<a class="link-open" href="' + esc(u) + '" target="_blank" rel="noopener noreferrer" title="打开这条发布链接">↗</a>' : '';
+    return '<td class="link-cell' + (miss ? ' need' : '') + '">' +
+      '<input class="cell-input url' + (miss ? ' need' : '') + '" data-field="contentUrl" value="' + esc(u) +
+      '" placeholder="' + (miss ? '⚠ 待补发布链接' : '粘贴 Reddit 链接') +
+      '" title="粘贴后按回车或点空白处保存">' + open + '</td>';
+  }
+  function refreshLinkCell(row, rec) {
+    var td = row && row.querySelector ? row.querySelector('td.link-cell') : null;
+    if (!td) { updateLinkAlert(); return; }
+    var u = readField(rec, 'contentUrl'), miss = isMissingLink(rec);
+    var inp = td.querySelector('input');
+    td.classList.toggle('need', miss);
+    if (inp) {
+      inp.classList.toggle('need', miss);
+      inp.placeholder = miss ? '⚠ 待补发布链接' : '粘贴 Reddit 链接';
+    }
+    var old = td.querySelector('a.link-open'); if (old) old.remove();
+    if (/^https?:\/\//i.test(u)) {
+      td.insertAdjacentHTML('beforeend', '<a class="link-open" href="' + esc(u) +
+        '" target="_blank" rel="noopener noreferrer" title="打开这条发布链接">↗</a>');
+    }
+    updateLinkAlert();
+  }
+  function updateLinkAlert() {
+    var b = $('linkAlert'); if (!b) return;
+    var n = missingLinks().length;
+    b.hidden = n === 0;
+    b.innerHTML = '⚠ 已发布待补链接 <b>' + n + '</b> 条';
+    b.title = '筛选出已发布但还没填链接的 ' + n + ' 条记录（不含已删帖）';
+  }
+  function firstRowById(id) {
+    var out = null;
+    Array.prototype.forEach.call(document.querySelectorAll('#editBody .rec-row'), function (tr) {
+      if (tr.dataset.id === id) out = tr;
+    });
+    return out;
+  }
+  function focusLinkFor(id) {
+    var tr = firstRowById(id);
+    if (!tr) {
+      msg('editMsg', '⚠ 已改为「已发布」。这条记录不在当前筛选里，点上方「⚠ 已发布待补链接」即可找到并补链接。', 'warn');
+      toast('记得补上发布链接');
+      return;
+    }
+    var inp = tr.querySelector('td.link-cell input');
+    if (!inp) return;
+    try { inp.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' }); } catch (e) { /* older browsers */ }
+    inp.focus(); inp.select();
+    msg('editMsg', '⚠ 已改为「已发布」：请在「发布链接」列粘贴 Reddit 链接，回车或点空白处保存。', 'warn');
+    toast('记得补上发布链接');
+  }
   function detailRow(r, key, c) {
     var changed = c && c.fields ? Object.keys(c.fields).map(function (f) { return FIELD_LABEL[f] || f; }).join('、') : '';
     var src = r.source ? (r.source.sheet || '—') + ' · 第 ' + (r.source.row || '—') + ' 行' : '手工新增';
-    return '<tr class="detail-row" data-id="' + esc(r.id) + '"><td colspan="11">' +
+    var isPost = r.contentType === 'post';
+    var grid = '<label>完整标题 / 内容' + inputHtml('title', readField(r, 'title'), 'title') + '</label>' +
+      (isPost ? '' : '<label>原帖链接（评论所在的帖子）' + inputHtml('parentUrl', readField(r, 'parentUrl'), 'url') + '</label>') +
+      '<div class="rd-hint">' + (isPost
+        ? '发布链接填在上方「发布链接」列；前台「发布明细 → 链接」会直接跳转到该帖。'
+        : '评论链接填在上方「发布链接」列；这里只填它所属的原帖链接。') + '</div>';
+    return '<tr class="detail-row" data-id="' + esc(r.id) + '"><td colspan="12">' +
       '<div class="rec-detail">' +
         '<div class="rd-meta"><b>' + esc(r.id) + '</b> · ' + esc(src) +
           (c ? ' · <span class="rd-changed">已校正：' + esc(changed || (c.isNew ? '新增记录' : '—')) + '</span>' : '') +
           ' · <span class="rd-key">' + esc(key) + '</span></div>' +
-        '<div class="rd-grid">' +
-          '<label>完整标题 / 内容' + inputHtml('title', readField(r, 'title'), 'title') + '</label>' +
-          '<label>内容链接' + inputHtml('contentUrl', readField(r, 'contentUrl'), 'url') + '</label>' +
-          '<label>原帖链接' + inputHtml('parentUrl', readField(r, 'parentUrl'), 'url') + '</label>' +
-        '</div>' +
+        '<div class="rd-grid">' + grid + '</div>' +
         '<div class="rd-actions">' +
           (c ? '<button class="btn" data-revert="1">还原本条</button>' : '<span class="dim">未校正</span>') +
         '</div>' +
@@ -616,10 +700,12 @@
     var top = sc ? sc.scrollTop : 0;
     var list = filteredEdit(), cm = correctionsMap();
     var shown = list.slice(0, state.editLimit);
-    $('eCount').textContent = '匹配 ' + list.length + ' 条 · 已校正 ' + Object.keys(cm).length + ' 条';
+    $('eCount').textContent = '匹配 ' + list.length + ' 条 · 已校正 ' + Object.keys(cm).length +
+      ' 条 · 待补链接 ' + missingLinks().length + ' 条';
     $('eMoreBtn').hidden = true;
+    updateLinkAlert();
     if (!shown.length) {
-      $('editBody').innerHTML = '<tr><td colspan="11" class="empty">没有匹配的记录</td></tr>';
+      $('editBody').innerHTML = '<tr><td colspan="12" class="empty">没有匹配的记录</td></tr>';
       updateBulk();
       return;
     }
@@ -629,7 +715,7 @@
       var exp = !!state.expanded[r.id], sel = !!state.selected[r.id];
       var main = '<tr class="rec-row ' + (c ? 'edited ' : '') + (isNew ? 'is-new' : '') + '" data-id="' + esc(r.id) + '">' +
         '<td class="c-check"><input type="checkbox" class="row-sel" data-sel="1"' + (sel ? ' checked' : '') +
-          '><button class="row-exp' + (exp ? ' open' : '') + '" data-exp="1" title="展开链接与详情">›</button></td>' +
+          '><button class="row-exp' + (exp ? ' open' : '') + '" data-exp="1" title="展开完整标题 / 原帖链接">›</button></td>' +
         '<td>' + inputHtml('publishDate', readField(r, 'publishDate'), 'date') + '</td>' +
         '<td>' + selectHtml('productId', readField(r, 'productId'), PRODUCT_OPTS) + '</td>' +
         '<td class="title-cell">' + (c ? '<i class="edited-dot" title="已校正"></i>' : '') +
@@ -637,6 +723,7 @@
           inputHtml('title', readField(r, 'title'), 'title') + '</td>' +
         '<td>' + inputHtml('subreddit', readField(r, 'subreddit'), 'sub') + '</td>' +
         '<td>' + selectHtml('status', readField(r, 'status'), STATUS_OPTS) + '</td>' +
+        linkCellHtml(r) +
         '<td>' + selectHtml('retention', readField(r, 'retention'), RET_OPTS) + '</td>' +
         '<td>' + inputHtml('impressions', readField(r, 'impressions'), 'num') + '</td>' +
         '<td>' + inputHtml('upvotes', readField(r, 'upvotes'), 'num') + '</td>' +
@@ -656,7 +743,7 @@
   }
   function refreshEditCount() {
     $('eCount').textContent = '匹配 ' + filteredEdit().length + ' 条 · 已校正 ' +
-      Object.keys(correctionsMap()).length + ' 条';
+      Object.keys(correctionsMap()).length + ' 条 · 待补链接 ' + missingLinks().length + ' 条';
   }
   function markRowEdited(tr, field) {
     var row = tr.classList.contains('detail-row') ? tr.previousElementSibling : tr;
@@ -672,7 +759,7 @@
     if (input) input.classList.add('cell-changed');
   }
   function needsRerender(field) {
-    if ($('eOnly').value === 'edited') return true;
+    if ($('eOnly').value === 'edited' || $('eOnly').value === 'missing_url') return true;
     if (field === 'productId' && $('eProduct').value) return true;
     if (field === 'retention' && $('eRet').value) return true;
     if (field === 'status' && $('eStatus').value) return true;
@@ -685,14 +772,26 @@
     var tr = el.closest('tr'); if (!tr || !tr.dataset.id) return;
     var rec = findRecord(tr.dataset.id); if (!rec) return;
     var field = el.dataset.field, val = el.value;
+    if (field === 'contentUrl' || field === 'parentUrl') { val = normalizeUrl(val); el.value = val; }
     writeField(rec, field, val);
     saveCorrection(rec, field, val);
     preview();
     markRowEdited(tr, field);
+    var mainRow = tr.classList.contains('detail-row') ? tr.previousElementSibling : tr;
+    if (field === 'status' || field === 'contentUrl' || field === 'parentUrl') refreshLinkCell(mainRow || tr, rec);
     refreshEditCount();
     afterChange();
-    msg('editMsg', '✓ 已修改「' + (FIELD_LABEL[field] || field) + '」，上方数字已联动，发布后生效。', 'ok');
+    updateLinkAlert();
+    var needLink = (field === 'status' && val === 'published' && isMissingLink(rec));
+    var badUrl = (field === 'contentUrl' || field === 'parentUrl') && !!val && !/^https?:\/\//i.test(val);
+    if (!needLink) {
+      msg('editMsg', badUrl
+        ? '⚠ 这不像完整链接（需以 https:// 开头，或为 reddit.com/… 这类域名），前台不会生成可点击跳转。'
+        : '✓ 已修改「' + (FIELD_LABEL[field] || field) + '」，上方数字已联动，发布后生效。',
+        badUrl ? 'warn' : 'ok');
+    }
     if (needsRerender(field)) renderEditTable();
+    if (needLink) focusLinkFor(tr.dataset.id);
   }
   function onEditClick(e) {
     var t = e.target;
@@ -747,6 +846,7 @@
   function updateBulk() {
     var ids = Object.keys(state.selected).filter(function (k) { return state.selected[k]; });
     $('bulkBar').hidden = ids.length === 0;
+    if (!ids.length) $('pasteBox').hidden = true;
     $('bulkCount').textContent = '已选 ' + ids.length + ' 条';
     var rows = document.querySelectorAll('#editBody .rec-row');
     var all = rows.length > 0 && Array.prototype.every.call(rows, function (tr) {
@@ -754,6 +854,62 @@
     });
     $('eAll').checked = all;
   }
+  /* ---------- bulk link paste ---------- */
+  function selectedRecords() {
+    return filteredEdit().filter(function (r) { return !!state.selected[r.id]; });
+  }
+  function openPaste() {
+    var list = selectedRecords();
+    if (!list.length) { msg('editMsg', '请先勾选要补链接的记录（表格最左列）', 'err'); return; }
+    $('pasteList').innerHTML = list.slice(0, 40).map(function (r, i) {
+      return '<span class="pb-item"><b>' + (i + 1) + '</b> ' + esc(r.id) + ' · ' +
+        esc(String(r.title || r.body || '').slice(0, 24)) + '</span>';
+    }).join('') + (list.length > 40 ? '<span class="pb-item">…共 ' + list.length + ' 条</span>' : '');
+    $('pasteUrls').value = '';
+    $('pasteNote').textContent = '已选 ' + list.length + ' 条 · 一行对应一条';
+    $('pasteBox').hidden = false;
+    $('pasteUrls').focus();
+  }
+  /* Pull the URL out of a line so "title <tab> url" copied from Excel also works. */
+  function extractUrl(line) {
+    var s = String(line === undefined || line === null ? '' : line).trim();
+    if (!s) return '';
+    var m = s.match(/https?:\/\/\S+/i) || s.match(/(?:www\.|[\w-]+(?:\.[\w-]+)+)\/\S*/i);
+    return m ? m[0] : s;
+  }
+  function applyPaste() {
+    var list = selectedRecords(), lines = $('pasteUrls').value.split(/\r?\n/);
+    var n = 0, skip = 0;
+    list.forEach(function (rec, i) {
+      var raw = extractUrl(lines[i]);
+      if (!raw) { skip++; return; }
+      writeField(rec, 'contentUrl', raw);
+      saveCorrection(rec, 'contentUrl', normalizeUrl(raw));
+      n++;
+    });
+    $('pasteBox').hidden = true;
+    $('pasteUrls').value = '';
+    state.selected = {};
+    preview(); renderEditTable(); afterChange();
+    msg('editMsg', '✓ 已为 ' + n + ' 条记录填入发布链接' +
+      (skip ? '，' + skip + ' 条空行已跳过' : '') + '。点输入框右侧 ↗ 可核对。', 'ok');
+    toast('已填入 ' + n + ' 条链接');
+  }
+  function jumpToMissingLinks() {
+    ['eProduct', 'eType', 'eRet', 'eStatus', 'eSearch'].forEach(function (i) { $(i).value = ''; });
+    syncEditTabs();
+    $('eOnly').value = 'missing_url';
+    renderEditTable();
+    $('stepCorrect').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  function confirmMissingLinks() {
+    var n = missingLinks().length;
+    if (!n) return true;
+    var ok = window.confirm('还有 ' + n + ' 条「已发布」记录没填发布链接，看板「发布明细」里这些记录将无法跳转。\n\n点「确定」仍然继续发布；点「取消」返回逐条补链接。');
+    if (!ok) { jumpToMissingLinks(); toast('已筛出待补链接的记录'); }
+    return ok;
+  }
+
   function applyBulk() {
     var ret = $('bRet').value, prod = $('bProduct').value, st = $('bStatus').value;
     if (!ret && !prod && !st) { msg('editMsg', '请先选择要批量修改的字段', 'err'); return; }
@@ -768,8 +924,13 @@
     });
     state.selected = {};
     $('bRet').value = ''; $('bProduct').value = ''; $('bStatus').value = '';
+    $('pasteBox').hidden = true;
     preview(); renderEditTable(); afterChange();
-    msg('editMsg', '✓ 已批量更新 ' + n + ' 条记录，预览数字已联动。', 'ok');
+    var miss = missingLinks().length;
+    msg('editMsg', '✓ 已批量更新 ' + n + ' 条记录，预览数字已联动。' +
+      (st === 'published' && miss
+        ? ' 现有 ' + miss + ' 条已发布记录待补链接：勾选后点「批量粘贴链接」，或点上方「⚠ 已发布待补链接」逐条补。'
+        : ''), 'ok');
     toast('已更新 ' + n + ' 条');
   }
   function deleteRecord(btn) {
@@ -818,7 +979,7 @@
     syncEditTabs();
     state.expanded[id] = true;
     preview(); renderEditTable(); afterChange();
-    msg('editMsg', '✓ 已新增一条空白发帖记录，已自动展开供填写。', 'ok');
+    msg('editMsg', '✓ 已新增一条空白发帖记录，已自动展开供填写；请在「发布链接」列补上链接。', 'ok');
     var first = document.querySelector('#editBody .rec-row .cell-input.title');
     if (first) { first.focus(); first.select(); }
   }
@@ -874,6 +1035,7 @@
       toast('请先填写访问令牌');
       return;
     }
+    if (!confirmMissingLinks()) return;
     $('publishBtn').disabled = true;
     msg('pubMsg', '正在加密并提交…', 'info');
     try {
@@ -935,6 +1097,7 @@
       msg('pubMsg', '有待恢复的草稿：请先恢复或丢弃，再下载。', 'err');
       return;
     }
+    if (!confirmMissingLinks()) return;
     try {
       var built = await buildEncrypted();
       download(built.text);
@@ -985,9 +1148,25 @@
     $('eAll').addEventListener('change', selectAll);
     $('editBody').addEventListener('change', function (e) { onEditChange(e); onEditSelect(e); });
     $('editBody').addEventListener('click', onEditClick);
+    $('editBody').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && e.target.matches && e.target.matches('input.cell-input')) {
+        e.preventDefault(); e.target.blur();
+      }
+    });
     $('bApply').addEventListener('click', applyBulk);
+    $('bPaste').addEventListener('click', openPaste);
+    $('pasteApply').addEventListener('click', applyPaste);
+    $('pasteCancel').addEventListener('click', function () { $('pasteBox').hidden = true; });
+    $('pasteUrls').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); applyPaste(); }
+    });
+    $('linkAlert').addEventListener('click', function () {
+      jumpToMissingLinks();
+      toast('已筛出待补链接的记录');
+    });
     $('bCancel').addEventListener('click', function () {
       state.selected = {};
+      $('pasteBox').hidden = true;
       Array.prototype.forEach.call(document.querySelectorAll('#editBody .row-sel'), function (b) { b.checked = false; });
       updateBulk();
     });

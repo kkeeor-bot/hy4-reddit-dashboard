@@ -269,6 +269,7 @@ thead th.sort-active { color: var(--accent); background: #eaf1ff; }
 .msg.ok { color: var(--green); }
 .msg.err { color: var(--red); }
 .msg.info { color: var(--muted); }
+.msg.warn { color: var(--amber); font-weight: 600; }
 .code-link { font-size: 11.5px; color: var(--muted); }
 .warn-box { background: var(--amber-soft); border: 1px solid #f4dfba; color: #8a5a10; border-radius: 9px; padding: 11px 14px; font-size: 11.5px; line-height: 1.7; }
 
@@ -297,7 +298,7 @@ thead th.sort-active { color: var(--accent); background: #eaf1ff; }
 .edit-toolbar select:focus, .edit-toolbar input:focus { border-color: var(--accent); }
 .edit-toolbar .count { margin-left: auto; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
 .edit-scroll { max-height: 540px; overflow: auto; border: 1px solid var(--border); border-radius: 10px; }
-.edit-scroll table { min-width: 960px; }
+.edit-scroll table { min-width: 1210px; }
 .edit-scroll thead th { position: sticky; top: 0; z-index: 2; background: #f4f7fc; }
 .edit-scroll tbody td { padding: 6px 7px; border-bottom: 1px solid #f0f2f6; vertical-align: middle; }
 .edit-scroll tbody tr.edited { background: #fffaf0; }
@@ -552,6 +553,53 @@ details.advanced .field { margin-top: 12px; }
 .edit-legend { font-size: 11px; color: var(--muted); display: inline-flex; align-items: center; gap: 5px; }
 .edit-legend i { width: 7px; height: 7px; border-radius: 50%; background: var(--amber); }
 .btn-row .spacer { flex: 1; }
+
+/* ---------- published-link editing ---------- */
+.link-alert {
+  height: 32px; padding: 0 11px; border: 1px solid #f0d3a0; border-radius: 8px;
+  background: var(--amber-soft); color: #9a6210; font-size: 11.5px; font-weight: 650;
+  cursor: pointer; white-space: nowrap;
+}
+.link-alert:hover { border-color: var(--amber); background: #ffe9c4; }
+.link-alert b { color: #b45309; }
+.link-alert[hidden] { display: none; }
+.edit-scroll td.link-cell { min-width: 205px; white-space: nowrap; }
+.link-cell .cell-input.url { display: inline-block; vertical-align: middle; width: calc(100% - 26px); min-width: 155px; }
+.link-cell.need { background: var(--amber-soft); box-shadow: inset 0 0 0 1px #f0d3a0; }
+.cell-input.url.need { border-color: #e9b96b !important; background: #fff !important; }
+.cell-input.url.need::placeholder { color: #b45309; opacity: 1; }
+.link-open {
+  display: inline-block; vertical-align: middle; margin-left: 4px; width: 20px; height: 22px;
+  line-height: 22px; text-align: center; border-radius: 5px; color: var(--accent);
+  text-decoration: none; font-size: 12px;
+}
+.link-open:hover { background: var(--accent-soft); }
+.rd-hint { align-self: center; font-size: 11px; color: var(--muted); line-height: 1.6; }
+
+.paste-box {
+  margin: 0 0 12px; padding: 12px 14px; border: 1px solid #d3e0ff;
+  border-radius: 10px; background: #f7faff;
+}
+.paste-box[hidden] { display: none; }
+.pb-head { display: flex; gap: 10px; flex-wrap: wrap; align-items: baseline; margin-bottom: 8px; }
+.pb-head b { font-size: 12.5px; color: var(--text); }
+.pb-head span { font-size: 11px; color: var(--muted); line-height: 1.6; }
+.pb-list { display: flex; flex-wrap: wrap; gap: 5px; max-height: 74px; overflow: auto; margin-bottom: 8px; }
+.pb-item {
+  font-size: 10.5px; color: var(--text-2); background: #fff;
+  border: 1px solid var(--border); border-radius: 5px; padding: 2px 7px;
+}
+.pb-item b { color: var(--accent); margin-right: 3px; }
+.paste-box textarea {
+  width: 100%; box-sizing: border-box; border: 1px solid var(--border-strong); border-radius: 8px;
+  padding: 8px 10px; font-size: 12px; outline: none; resize: vertical;
+  background: #fff; color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+.paste-box textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(47,107,255,.1); }
+.pb-actions { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.pb-actions .btn { height: 30px; }
+.pb-note { font-size: 11px; color: var(--muted); }
 
 .admin-card details > summary {
   cursor: pointer; font-size: 13.5px; font-weight: 700; color: var(--text);
