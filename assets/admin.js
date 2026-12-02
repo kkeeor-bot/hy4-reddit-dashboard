@@ -235,7 +235,7 @@
     var nChecked = document.querySelectorAll('.featured-input:checked').length;
     $('subTargetNote').innerHTML = '小项合计：发帖 <b>' + fmt(ps) + '</b> 篇 / 评论 <b>' + fmt(cs) + '</b> 条' +
       ' · 全项目总目标：发帖 <b>' + fmt(tp) + '</b> / 评论 <b>' + fmt(tc) + '</b>' +
-      (diffs.length ? ' · <b>差额</b> ' + diffs.join(' / ') + '（不影响总目标，看板达成率按总目标计算）'
+      (diffs.length ? ' · <b>差额</b> ' + diffs.join(' / ') + '（不影响总目标；看板 KPI 达成率按「已留存 7 天 ÷ 目标」计算，实际发布不计入）'
         : ' · 当前小项与总目标一致') +
       ' · 单独进度卡 <b>' + nChecked + '</b> 个产品（未勾选的在表格与留存图中默认收起，数据不删除）';
   }
@@ -355,6 +355,12 @@
     $('sRet').textContent = fmt(t.retained);
     $('sDel').textContent = fmt(t.deleted);
     $('sImp').textContent = fmt(t.impressionsRetained);
+    var p = function (x) { return (x === null || !isFinite(x)) ? '—' : (x * 100).toFixed(1) + '%'; };
+    $('kpiAchieveNote').innerHTML =
+      '<b>KPI 达成（只认留存 7 天）：</b>发帖 <b>' + fmt(t.postRetained) + ' / ' + fmt(t.targetPosts) +
+      '（' + p(t.postAchievement) + '）</b>，评论 <b>' + fmt(t.commentRetained) + ' / ' + fmt(t.targetComments) +
+      '（' + p(t.commentAchievement) + '）</b>。上方「发帖发布 / 评论发布」为过程量，<b>不计入 KPI</b>；' +
+      '未满 7 天为观察中，满 7 天且未被删后才计入。';
   }
 
   /* ---------- inline record editor ---------- */

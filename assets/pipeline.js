@@ -349,7 +349,7 @@
         source_file: sourceName,
         data_as_of: new Date().toISOString().slice(0, 10),
         generated_at: isoNow(),
-        note: 'Post 发帖与 Comment 评论分开统计；留存率 = 已留存7天 ÷ (已留存7天 + 已被删)，排除未满7天的观察中样本；曝光（Impressions）仅统计 Post 发帖，Comment 无曝光数据；曝光目标为全部产品共用的单一目标，不按产品拆分；发帖/评论总目标为全项目口径，各产品小项目标可灵活调整。'
+        note: 'KPI 达成只认「已留存 7 天」：实际发布、发布未满 7 天、已被删、已审核待发布均不计入 KPI，达成率 = 已留存7天 ÷ 目标（总目标 / 小项目标）。Post 发帖与 Comment 评论分开统计；留存率（质量指标）= 已留存7天 ÷ (已留存7天 + 已被删)，排除未满7天的观察中样本；曝光（Impressions）仅统计已留存 7 天的 Post 发帖，Comment 无曝光数据；曝光目标为全部产品共用的单一目标，不按产品拆分；发帖/评论总目标为全项目口径，各产品小项目标可灵活调整。'
       },
       products: PRODUCTS,
       kpi: kpi,
@@ -413,7 +413,12 @@
       var denom = r.retained + r.deleted;
       r.retentionRate = denom > 0 ? r.retained / denom : null;
       r.deleteRate = denom > 0 ? r.deleted / denom : null;
-      r.completionRate = (r.target && r.target > 0) ? r.actual / r.target : null;
+      /* KPI 达成口径：只有「已留存 7 天」计入。实际发布仅为过程量，
+       * 未满 7 天 / 已被删 / 已审核待发布一律不计入目标达成。 */
+      var hasTarget = r.target !== null && r.target !== undefined && Number(r.target) > 0;
+      r.achievementRate = hasTarget ? r.retained / Number(r.target) : null;
+      r.publishRatio = hasTarget ? r.actual / Number(r.target) : null;
+      r.completionRate = r.achievementRate; /* 兼容旧引用：统一指向 KPI 达成率 */
       r.avgImpressions = r.retainedImpCount > 0 ? Math.round(r.impressionsRetained / r.retainedImpCount) : null;
     });
 
@@ -435,8 +440,6 @@
     totals.targetTotal = (totals.targetPosts || 0) + (totals.targetComments || 0);
     totals.retentionRate = (totalRetained + totalDeleted) > 0 ? totalRetained / (totalRetained + totalDeleted) : null;
     totals.deleteRate = (totalRetained + totalDeleted) > 0 ? totalDeleted / (totalRetained + totalDeleted) : null;
-    totals.postCompletion = totals.targetPosts ? totals.posts / totals.targetPosts : null;
-    totals.commentCompletion = totals.targetComments ? totals.comments / totals.targetComments : null;
     totals.impTargetMin = ds.kpi && ds.kpi.total ? ds.kpi.total.impressions_min : null;
     totals.impTargetMax = ds.kpi && ds.kpi.total ? ds.kpi.total.impressions_max : null;
 
@@ -455,6 +458,14 @@
       totals[p + 'RetentionRate'] = (ret + del) > 0 ? ret / (ret + del) : null;
       totals[p + 'DeleteRate'] = (ret + del) > 0 ? del / (ret + del) : null;
     });
+    /* KPI achievement is driven by 7-day-retained content, NOT by publish volume.
+     * Publishing is an activity metric kept separately as a process indicator. */
+    totals.postAchievement = totals.targetPosts ? totals.postRetained / totals.targetPosts : null;
+    totals.commentAchievement = totals.targetComments ? totals.commentRetained / totals.targetComments : null;
+    totals.postGap = totals.targetPosts ? Math.max(0, totals.targetPosts - totals.postRetained) : null;
+    totals.commentGap = totals.targetComments ? Math.max(0, totals.targetComments - totals.commentRetained) : null;
+    totals.postCompletion = totals.postAchievement;      /* legacy alias */
+    totals.commentCompletion = totals.commentAchievement;/* legacy alias */
     /* sums of the flexible per-product sub-targets (may differ from the fixed overall target) */
     totals.targetPostsSum = rows.filter(function (r) { return r.contentType === 'post' && r.target !== null && r.target !== undefined; })
       .reduce(function (a, r) { return a + r.target; }, 0);

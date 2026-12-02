@@ -1,11 +1,15 @@
 /* HY4 Reddit Dashboard - view layer
  * Reporting rules (agreed with the project owner):
- *  1. Impressions belong to POSTS ONLY. Comments have no impression data.
+ *  0. ONLY content that survived 7 days counts toward KPI. Publishing is an
+ *     activity/process metric, NOT a KPI achievement. KPI achievement rate =
+ *     retained(7d) / target. Pending(<7d), deleted, in-review are excluded.
+ *  1. Impressions belong to retained POSTS ONLY. Comments have no impression data.
  *  2. One single shared impression target for ALL products - never split per product.
  *  3. Overall targets (60 posts / 25 comments) are fixed at project level;
  *     per-product sub-targets are a flexible internal allocation and may not add up.
  *  4. Post and Comment are reported separately everywhere: goals, per-product
  *     tables, retention charts, weekly chart and the detail table.
+ *  5. Deleted-post tracking is an appendix at the very bottom of the page.
  */
 (function () {
   'use strict';
@@ -182,14 +186,20 @@
 
   function renderScope(t) {
     $('scopeNote').innerHTML =
-      '<div class="line"><span class="scope-tag">口径 1 · 曝光</span>' +
-        '<b>曝光（Impressions）仅统计 Post 发帖</b>：Comment 评论没有曝光数据，也不参与曝光目标计算。' +
+      '<div class="line"><span class="scope-tag rule-kpi">口径 1 · KPI 达成</span>' +
+        '<b>只有发布后留存满 7 天的内容才计入 KPI</b>：<b>实际发布数只是过程量，不计入 KPI</b>；' +
+        '未满 7 天（观察中）、已被删、已审核待发布也一律不计入。' +
+        '<b>达成率 = 已留存 7 天 ÷ 目标</b>（合计行按全项目总目标、产品行按小项目标）。' +
+        '当前达成：发帖 <b>' + fmt(t.postRetained) + ' / ' + fmt(t.targetPosts) + '（' + pct(t.postAchievement) + '）</b>，' +
+        '评论 <b>' + fmt(t.commentRetained) + ' / ' + fmt(t.targetComments) + '（' + pct(t.commentAchievement) + '）</b>。</div>' +
+      '<div class="line"><span class="scope-tag">口径 2 · 曝光</span>' +
+        '<b>曝光（Impressions）仅统计已留存 7 天的 Post 发帖</b>：Comment 评论没有曝光数据，也不参与曝光目标计算。' +
         '全部产品<b>共用同一个曝光目标 ' + fmt(t.impTargetMin) + ' – ' + fmt(t.impTargetMax) + '</b>，不按产品拆分；各产品表格里只展示其贡献量。</div>' +
-      '<div class="line"><span class="scope-tag comment">口径 2 · 目标</span>' +
-        '全项目总目标：<b>发帖 ' + fmt(t.targetPosts) + ' 篇</b> / <b>评论 ' + fmt(t.targetComments) + ' 条</b>。' +
+      '<div class="line"><span class="scope-tag comment">口径 3 · 目标</span>' +
+        '全项目总目标：<b>发帖 ' + fmt(t.targetPosts) + ' 篇</b> / <b>评论 ' + fmt(t.targetComments) + ' 条</b>，均按留存 7 天考核。' +
         '各产品「小项目标」只是内部分配额，<b>可灵活调整、允许加总不等于总目标</b>；整体达成率一律按总目标计算。</div>' +
-      '<div class="line"><span class="scope-tag">口径 3 · 分开展示</span>' +
-        'Post 与 Comment 在总览、分产品表格、留存结构、发布节奏、逐条明细中<b>全程分开统计与展示</b>，不做跨形式合并合计。</div>';
+      '<div class="line"><span class="scope-tag">口径 4 · 分开展示</span>' +
+        'Post 与 Comment 在总览、产品进度块、分产品表格、留存结构、发布节奏、逐条明细中<b>全程分开统计与展示</b>，不做跨形式合并合计。</div>';
   }
 
   function goalFoot(items) {
@@ -202,24 +212,28 @@
     var impProgress = (t.impTargetMin && t.impressionsRetained) ? Math.min(1, t.impressionsRetained / t.impTargetMin) : 0;
     var cards = [
       {
-        cls: '', kind: '📝 Post · 发帖', chip: '总目标 ' + fmt(t.targetPosts) + ' 篇',
-        value: fmt(t.posts), unit: '条',
-        sub: '达成 <b>' + pct(t.postCompletion) + '</b> · 按全项目总目标 ' + fmt(t.targetPosts) + ' 篇计算（小项目标可灵活调整）',
-        bar: Math.min(1, t.postCompletion || 0),
+        cls: '', kind: '📝 Post · 发帖 KPI 达成', chip: '总目标 ' + fmt(t.targetPosts) + ' 篇',
+        value: fmt(t.postRetained), unit: '篇 · 已留存 7 天',
+        sub: '<b>仅留存满 7 天计入 KPI</b> · 达成 <b>' + pct(t.postAchievement) + '</b>（' +
+             fmt(t.postRetained) + ' ÷ ' + fmt(t.targetPosts) + '）<br>' +
+             '实际发布 <b>' + fmt(t.posts) + '</b> 篇为过程量不计入；还差 <b>' + fmt(t.postGap) + '</b> 篇留存',
+        bar: Math.min(1, t.postAchievement || 0),
         foot: [
-          { k: '已留存 7 天', v: fmt(t.postRetained), cls: 'g' },
+          { k: '实际发布·过程', v: fmt(t.posts) },
           { k: '未满 7 天', v: fmt(t.postPending), cls: 'a' },
           { k: '已被删', v: fmt(t.postDeleted), cls: 'r' },
           { k: '待发布', v: fmt(t.postInReview) }
         ]
       },
       {
-        cls: 'comment', kind: '💬 Comment · 评论', chip: '总目标 ' + fmt(t.targetComments) + ' 条',
-        value: fmt(t.comments), unit: '条',
-        sub: '达成 <b>' + pct(t.commentCompletion) + '</b> · 按全项目总目标 ' + fmt(t.targetComments) + ' 条计算（小项目标可灵活调整）',
-        bar: Math.min(1, t.commentCompletion || 0),
+        cls: 'comment', kind: '💬 Comment · 评论 KPI 达成', chip: '总目标 ' + fmt(t.targetComments) + ' 条',
+        value: fmt(t.commentRetained), unit: '条 · 已留存 7 天',
+        sub: '<b>仅留存满 7 天计入 KPI</b> · 达成 <b>' + pct(t.commentAchievement) + '</b>（' +
+             fmt(t.commentRetained) + ' ÷ ' + fmt(t.targetComments) + '）<br>' +
+             '实际发布 <b>' + fmt(t.comments) + '</b> 条为过程量不计入；还差 <b>' + fmt(t.commentGap) + '</b> 条留存',
+        bar: Math.min(1, t.commentAchievement || 0),
         foot: [
-          { k: '已留存 7 天', v: fmt(t.commentRetained), cls: 'g' },
+          { k: '实际发布·过程', v: fmt(t.comments) },
           { k: '未满 7 天', v: fmt(t.commentPending), cls: 'a' },
           { k: '已被删', v: fmt(t.commentDeleted), cls: 'r' },
           { k: '待发布', v: fmt(t.commentInReview) }
@@ -229,10 +243,10 @@
         cls: 'impressions', kind: '👁 留存帖曝光 · 仅 Post', chip: '全部产品共用目标',
         value: fmt(t.impressionsRetained), unit: 'views',
         sub: '共用目标 <b>' + fmt(t.impTargetMin) + ' – ' + fmt(t.impTargetMax) + '</b> · 进度 <b>' + pct(impProgress) + '</b><br>' +
-             '基准：已留存 7 天 Post 曝光之和 ÷ 共用目标下限 · <b>Comment 不计入</b>',
+             '仅 <b>已留存 7 天</b> Post 曝光计入 ÷ 共用目标下限 · <b>Comment 不计入</b>',
         bar: impProgress,
         foot: [
-          { k: '留存帖数', v: fmt(t.postRetained) },
+          { k: '计入 KPI 帖数', v: fmt(t.postRetained) },
           { k: '篇均曝光', v: t.postRetained ? fmt(Math.round(t.impressionsRetained / Math.max(1, countRetainedImpressions()))) : '—' },
           { k: '全部帖累计曝光', v: fmt(t.impressionsAll) },
           { k: 'Upvotes', v: fmt(t.upvotes) }
@@ -265,31 +279,34 @@
     var isPost = type === 'post', unit = isPost ? '篇' : '条';
     var hasTarget = r.target !== null && r.target !== undefined && Number(r.target) > 0;
     var target = hasTarget ? Number(r.target) : null;
-    var ratio = hasTarget ? Math.min(1, r.actual / target)
-      : (totalTarget ? Math.min(1, r.actual / totalTarget) : 0);
-    var share = totalTarget ? r.actual / totalTarget : null;
+    /* KPI 进度只认留存 7 天；发布量留作过程指标 */
+    var ratio = hasTarget ? Math.min(1, r.retained / target)
+      : (totalTarget ? Math.min(1, r.retained / totalTarget) : 0);
+    var share = totalTarget ? r.retained / totalTarget : null;
     var rate = hasTarget
-      ? '<span class="rate" style="color:' + rateColor(r.completionRate) + '">' + pct(r.completionRate, 0) + '</span>'
+      ? '<span class="rate" style="color:' + rateColor(r.achievementRate) + '">' + pct(r.achievementRate, 0) + '</span>'
       : '<span class="rate muted">未设目标</span>';
     var note = hasTarget
-      ? '按小项目标 ' + fmt(target) + ' ' + unit + ' 计算达成率'
-      : '未分配小项目标 · 发布量占全项目总目标 ' + fmt(totalTarget) + ' ' + unit +
-        ' 的 <b>' + pct(share, 0) + '</b>，进度条按此比例显示（非达成率）';
+      ? 'KPI 达成 = 已留存 7 天 <b>' + fmt(r.retained) + '</b> ÷ 小项目标 ' + fmt(target) + ' ' + unit +
+        '；实际发布 ' + fmt(r.actual) + ' ' + unit + ' 不计入 KPI'
+      : '未分配小项目标 · 已留存 7 天 <b>' + fmt(r.retained) + '</b> ' + unit +
+        '，占全项目总目标 ' + fmt(totalTarget) + ' ' + unit + ' 的 <b>' + pct(share, 0) +
+        '</b>，进度条按此比例显示（非达成率）；实际发布 ' + fmt(r.actual) + ' ' + unit + ' 不计入 KPI';
     var metrics =
-      pmetric('已留存 7 天', fmt(r.retained), 'g') +
-      pmetric('留存率', pct(r.retentionRate, 1)) +
-      pmetric('未满 7 天', fmt(r.pending), 'a') +
-      pmetric('已被删', fmt(r.deleted), 'r') +
+      pmetric('实际发布·不计KPI', fmt(r.actual)) +
+      pmetric('未满7天·观察中', fmt(r.pending), 'a') +
+      pmetric('已被删·不计KPI', fmt(r.deleted), 'r') +
+      pmetric('留存率（质量）', pct(r.retentionRate, 1)) +
       (isPost
-        ? '<div class="wide"><span class="k">留存帖曝光 · 仅 Post</span><b>' +
+        ? '<div class="wide"><span class="k">留存帖曝光 · 仅 Post（已留存7天）</span><b>' +
             (r.impressionsRetained ? fmt(r.impressionsRetained) : '—') + '</b></div>'
         : '<div class="wide note"><span class="k">评论无曝光数据，不参与曝光目标计算</span></div>');
     return '<div class="pblock ' + type + '">' +
       '<div class="pblock-head"><span class="tag">' +
         (isPost ? '📝 Post · 发帖' : '💬 Comment · 评论') + '</span>' +
         '<span class="target">小项目标 ' + (hasTarget ? fmt(target) + ' ' + unit : '未设置') + '</span></div>' +
-      '<div class="pmain"><span class="big">' + fmt(r.actual) + '</span>' +
-        '<span class="of">/ ' + (hasTarget ? fmt(target) : '—') + ' ' + unit +
+      '<div class="pmain"><span class="big">' + fmt(r.retained) + '</span>' +
+        '<span class="of">已留存 7 天 · 目标 ' + (hasTarget ? fmt(target) : '—') + ' ' + unit +
         (r.inReview ? ' · +' + r.inReview + ' 待发布' : '') + '</span>' + rate + '</div>' +
       '<div class="pbar"><i style="width:' + (Math.max(0, ratio) * 100).toFixed(1) + '%"></i></div>' +
       '<div class="prate-note">' + note + '</div>' +
@@ -316,8 +333,9 @@
     var legacy = P.PRODUCTS.filter(function (p) { return ids.indexOf(p.id) < 0; })
       .map(function (p) { return p.name; }).join(' / ');
     $('productCardNote').innerHTML =
-      '<b>读法：</b>每张卡片内 Post 与 Comment <b>各自独立、不合并</b>；只有 Post 区块有「留存帖曝光」，' +
-      '它是该产品对<b>全部产品共用曝光目标 ' + fmt(t.impTargetMin) + '–' + fmt(t.impTargetMax) +
+      '<b>读法：</b>每张卡片内 Post 与 Comment <b>各自独立、不合并</b>；' +
+      '大数字与 KPI 达成率<b>一律按「已留存 7 天」计算</b>，实际发布仅为过程量、不计入 KPI。' +
+      '只有 Post 区块有「留存帖曝光」，它是该产品对<b>全部产品共用曝光目标 ' + fmt(t.impTargetMin) + '–' + fmt(t.impTargetMax) +
       '</b>的贡献量，不是产品自己的目标。' +
       (legacy ? ' <b>' + esc(legacy) + '</b> 属量级较小 / 已结束投放的历史分组，不单独出块；' +
         '历史记录仍可通过上方开关在表格中展开，或在「发布明细」里按产品筛选查看。' : '');
@@ -329,7 +347,8 @@
     var rows = agg.rows.filter(function (r) { return r.contentType === type && isVisibleProduct(r.productId); });
     var pre = isPost ? 'post' : 'comment';
     var totalTarget = isPost ? t.targetPosts : t.targetComments;
-    var totalActual = isPost ? t.posts : t.comments;
+    var totalActual = isPost ? t.posts : t.comments;               /* 过程量，不计入 KPI */
+    var totalRetained = t[pre + 'Retained'];                        /* 计入 KPI */
     var html = '';
 
     rows.forEach(function (r) {
@@ -339,10 +358,10 @@
           '<b>' + esc(r.productName) + '</b></span></td>' +
         '<td class="target-cell">' + (r.target === null || r.target === undefined || r.target === '' ?
           '<span class="num-dim">—</span>' : '<b>' + fmt(r.target) + '</b>') + '</td>' +
-        '<td class="num-strong">' + fmt(r.actual) +
+        '<td class="num-strong">' + numCell(r.retained, 'rate-good') + '</td>' +
+        '<td>' + (r.achievementRate === null ? '<span class="num-dim">—</span>' : miniBar(r.achievementRate)) + '</td>' +
+        '<td><span class="num-dim">' + fmt(r.actual) + '</span>' +
           (r.inReview ? ' <span class="num-dim" style="font-size:10.5px">(+' + r.inReview + '待发)</span>' : '') + '</td>' +
-        '<td>' + (r.completionRate === null ? '<span class="num-dim">—</span>' : miniBar(r.completionRate)) + '</td>' +
-        '<td>' + numCell(r.retained, 'rate-good') + '</td>' +
         '<td>' + numCell(r.pending, 'rate-warn') + '</td>' +
         '<td>' + numCell(r.deleted, 'rate-bad') + '</td>' +
         '<td class="' + rateClass(r.retentionRate) + '">' + pct(r.retentionRate) + '</td>';
@@ -356,9 +375,9 @@
     html += '<tr class="total-row">' +
       '<td class="left"><b>全部合计</b> <span class="num-dim" style="font-weight:400">按全项目总目标</span></td>' +
       '<td><b>' + fmt(totalTarget) + '</b></td>' +
-      '<td><b>' + fmt(totalActual) + '</b></td>' +
-      '<td>' + pct(totalTarget ? totalActual / totalTarget : null) + '</td>' +
-      '<td>' + fmt(t[pre + 'Retained']) + '</td>' +
+      '<td><b class="rate-good">' + fmt(totalRetained) + '</b></td>' +
+      '<td><b>' + pct(totalTarget ? totalRetained / totalTarget : null) + '</b></td>' +
+      '<td><span class="num-dim">' + fmt(totalActual) + '</span></td>' +
       '<td>' + fmt(t[pre + 'Pending']) + '</td>' +
       '<td>' + fmt(t[pre + 'Deleted']) + '</td>' +
       '<td>' + pct(t[pre + 'RetentionRate']) + '</td>';
@@ -375,7 +394,10 @@
       (diff === 0 ? '当前一致。' :
         '<span class="warn">差额 ' + (diff > 0 ? '+' : '') + diff + ' ' + unit + '（' +
         (diff > 0 ? '未分配额度' : '超额分配') + '）</span>。') +
-      '小项目标只是内部分配额，可在后台灵活调整、不影响总目标；行达成率按小项目标，合计达成率按总目标计算。' +
+      '<b>KPI 达成率 = 已留存 7 天 ÷ 目标</b>（产品行按小项目标、合计行按全项目总目标）；' +
+      '<b>实际发布是过程量，不计入 KPI</b>，未满 7 天、已被删、已审核待发布同样不计入。' +
+      '「留存率」只是质量指标（已留存 ÷ [已留存 + 已被删]），不是 KPI 达成率。' +
+      '小项目标可在后台灵活调整、不影响总目标。' +
       (isPost ? ' 曝光列仅为各产品贡献量，<b>不按产品拆分曝光目标</b>。' : ' <b>评论无曝光数据</b>，不参与曝光目标。') +
       (state.showLegacy ? '' : ' 当前仅列主力产品；<b>合计行为全项目口径（含 AMA 等历史产品）</b>，故可能大于上方可见行之和。');
   }
@@ -409,12 +431,14 @@
     var max = 1;
     weeks.slice(-8).forEach(function (w) { max = Math.max(max, w.posts || 0, w.comments || 0); });
     $('weekChart').innerHTML = weeks.slice(-8).map(function (w) {
-      var h1 = Math.round((w.posts || 0) / max * 108), h2 = Math.round((w.comments || 0) / max * 108);
+      var h = function (n) { return Math.max(2, Math.round((n || 0) / max * 108)); };
       return '<div class="chart-col">' +
-        '<div class="val">' + (w.posts || 0) + ' / ' + (w.comments || 0) + '</div>' +
+        '<div class="val">留 ' + (w.postsRetained || 0) + ' / ' + (w.commentsRetained || 0) + '</div>' +
         '<div class="chart-bars">' +
-          '<span class="bar-post" style="height:' + Math.max(2, h1) + 'px"></span>' +
-          '<span class="bar-comment" style="height:' + Math.max(2, h2) + 'px"></span>' +
+          '<span class="pub-post" style="height:' + h(w.posts) + 'px"></span>' +
+          '<span class="ret-post" style="height:' + h(w.postsRetained) + 'px"></span>' +
+          '<span class="pub-comment" style="height:' + h(w.comments) + 'px"></span>' +
+          '<span class="ret-comment" style="height:' + h(w.commentsRetained) + 'px"></span>' +
         '</div>' +
         '<div class="lab">' + shortDate(w.week) + ' 周</div>' +
       '</div>';
@@ -423,7 +447,7 @@
 
   function renderTracker(ds) {
     var list = ds.deletedTracker || [];
-    $('trackerHint').textContent = list.length + ' 条删帖记录 · ' + (list[0] ? list[0].snapshot : '') + ' 快照 · 仅 Post';
+    $('trackerHint').textContent = list.length + ' 条删帖记录 · ' + (list[0] ? list[0].snapshot : '') + ' 快照 · 仅 Post · 不计入 KPI';
     if (!list.length) { $('trackerBody').innerHTML = '<tr><td colspan="8" class="empty">暂无删帖记录</td></tr>'; return; }
     $('trackerBody').innerHTML = list.map(function (t) {
       var prod = (P.PRODUCTS.filter(function (p) { return p.id === t.productId; })[0] || { name: t.productRaw });
@@ -483,8 +507,8 @@
       b.classList.toggle('active', b.getAttribute('data-type') === state.detailType);
     });
     $('detailNote').innerHTML = isPost
-      ? '当前为 <b>📝 发帖 Posts</b> 明细。曝光 / Upvotes / 评论数<b>仅 Post 发帖有数据</b>；所有产品共用一个曝光目标，此处为逐条贡献量。'
-      : '当前为 <b>💬 评论 Comments</b> 明细。<b>评论没有曝光数据，也不参与曝光目标计算</b>，因此本表不含曝光列；查看曝光请切换到「📝 发帖 Posts」。';
+      ? '当前为 <b>📝 发帖 Posts</b> 明细。<b>只有「已留存 7 天」的记录计入 KPI</b>，已发布但未满 7 天 / 已被删 / 已审核均不计入。曝光 / Upvotes / 评论数<b>仅 Post 发帖有数据</b>；曝光目标只汇总留存帖，且所有产品共用一个目标。'
+      : '当前为 <b>💬 评论 Comments</b> 明细。<b>只有「已留存 7 天」的记录计入 KPI</b>；<b>评论没有曝光数据，也不参与曝光目标计算</b>，因此本表不含曝光列；查看曝光请切换到「📝 发帖 Posts」。';
 
     var all = filteredRecords();
     var shown = all.slice(0, state.detailLimit);
@@ -530,17 +554,25 @@
     $('footNote').innerHTML =
       '<b>统计口径</b>' +
       '<ul>' +
-      '<li><b>Post 发帖与 Comment 评论全程分开统计</b>：总览卡片、分产品表格、留存结构、发布节奏、逐条明细均按内容形式独立呈现，不产生跨形式合并合计。</li>' +
-      '<li><b>曝光（Total Impressions）仅统计 Post 发帖</b>：Comment 评论没有曝光数据，不参与曝光目标计算，也不出现在评论表格与评论明细中。「留存帖曝光」只汇总已留存 7 天的帖子；全部已发布帖累计曝光（含被删帖删前快照）为 <b>' + fmt(t.impressionsAll) + '</b>。</li>' +
+      '<li><b>KPI 达成只认「已留存 7 天」</b>：当前发帖 <b>' + fmt(t.postRetained) + ' / ' + fmt(t.targetPosts) +
+        '（' + pct(t.postAchievement) + '，还差 ' + fmt(t.postGap) + ' 篇）</b>、评论 <b>' + fmt(t.commentRetained) +
+        ' / ' + fmt(t.targetComments) + '（' + pct(t.commentAchievement) + '，还差 ' + fmt(t.commentGap) +
+        ' 条）</b>。达成率 = 已留存 7 天 ÷ 目标，合计行按全项目总目标、产品行按小项目标。<b>实际发布数只是过程量，不计入 KPI</b>；' +
+        '未满 7 天为观察中（满 7 天且未被删后才计入）、已被删、已审核待发布也一律不计入。</li>' +
+      '<li><b>Post 发帖与 Comment 评论全程分开统计</b>：总览卡片、主力产品进度块、分产品表格、留存结构、发布节奏、逐条明细均按内容形式独立呈现，不产生跨形式合并合计。</li>' +
+      '<li><b>曝光（Total Impressions）仅统计已留存 7 天的 Post 发帖</b>：Comment 评论没有曝光数据，不参与曝光目标计算，也不出现在评论表格与评论明细中。' +
+        '全部已发布帖累计曝光（含被删帖删前快照、未满 7 天帖）为 <b>' + fmt(t.impressionsAll) +
+        '</b>，这部分<b>不计入曝光目标</b>。</li>' +
       '<li><b>曝光目标是全部产品共用的同一个目标 ' + fmt(t.impTargetMin) + '–' + fmt(t.impTargetMax) + '</b>，不按产品拆分；分产品表格中的曝光只是各产品对该共用目标的贡献量。达成进度 = 已留存 7 天 Post 曝光之和 ÷ 共用目标下限。</li>' +
-      '<li><b>总目标为全项目口径</b>：发帖 <b>' + fmt(t.targetPosts) + '</b> 篇 / 评论 <b>' + fmt(t.targetComments) + '</b> 条。分产品小项目标只是内部分配额，<b>可在后台灵活调整、允许加总不等于总目标</b>；当前小项合计发帖 ' + fmt(t.targetPostsSum) + ' / 评论 ' + fmt(t.targetCommentsSum) + '。整体达成率始终按总目标计算。</li>' +
-      '<li>实际发布只计入进度为「已发布」的记录；「已审核」为待发布，单独标注不计入。留存率 = 已留存 7 天 ÷ (已留存 7 天 + 已被删)，排除发布未满 7 天的观察中样本。</li>' +
+      '<li><b>总目标为全项目口径</b>：发帖 <b>' + fmt(t.targetPosts) + '</b> 篇 / 评论 <b>' + fmt(t.targetComments) + '</b> 条，均按留存 7 天考核。分产品小项目标只是内部分配额，<b>可在后台灵活调整、允许加总不等于总目标</b>；当前小项合计发帖 ' + fmt(t.targetPostsSum) + ' / 评论 ' + fmt(t.targetCommentsSum) + '。整体达成率始终按总目标计算。</li>' +
+      '<li>实际发布只计入进度为「已发布」的记录，仅用于观察投放节奏与工作量；「已审核」为待发布，单独标注。<b>留存率是质量指标</b> = 已留存 7 天 ÷ (已留存 7 天 + 已被删)，排除发布未满 7 天的观察中样本，<b>与 KPI 达成率不是同一个指标</b>。</li>' +
       '<li>当前小项目标拆解：<b>' + esc(subs) + '</b>（发帖/评论）。Hy4 Flash、AMA 系列如未单独设目标显示「—」；在后台「分产品小项目标」中可直接调整。' + (monthly ? ' 月度评论目标：' + esc(monthly) + '。' : '') + '</li>' +
       '<li><b>主力产品单独进度块</b>：' + esc(featuredIds().map(function (id) {
         var p = P.PRODUCTS.filter(function (x) { return x.id === id; })[0];
         return p ? p.name : id;
       }).join(' / ')) + ' 各有独立卡片，卡内 Post 与 Comment 分开。AMA / AMA 预热 / 其他为量级小或已结束投放的历史分组，默认不单独出块、在分产品表与留存图中收起；<b>历史数据未被删除</b>，可用看板开关展开表格或在「发布明细」按产品筛选查看。哪些产品单独出块可在后台「分产品小项目标」中勾选。</li>' +
-      '<li>累计互动：Upvotes <b>' + fmt(t.upvotes) + '</b>，帖子收到评论 <b>' + fmt(t.commentsReceived) + '</b>（均为 Post 口径）。</li>' +
+      '<li><b>删帖补发追踪为页面最底部的附录</b>：仅涉及 Post 发帖，记录删前快照与补发状态。已删帖<b>不计入 KPI</b>；补发的新帖也须重新留存满 7 天才计入达成。</li>' +
+      '<li>累计互动：Upvotes <b>' + fmt(t.upvotes) + '</b>，帖子收到评论 <b>' + fmt(t.commentsReceived) + '</b>（均为 Post 口径，含未留存帖）。</li>' +
       '<li>数据来源：' + esc(ds.meta.source_file || '—') + ' · 生成时间 ' + esc((ds.meta.generated_at || '').slice(0, 19).replace('T', ' ')) + ' UTC · 页面打开 / 刷新 / 每 2 分钟自动拉取加密数据文件，更新数据并发布后看板自动同步。</li>' +
       '</ul>';
   }
