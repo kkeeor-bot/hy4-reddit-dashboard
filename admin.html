@@ -60,10 +60,6 @@
       </div>
     </details>
 
-    <div class="kpi-note">
-      <b>KPI 达成口径：</b><b>只有「留存满 7 天」的内容才计入 KPI</b>；实际发布只是过程量，发布未满 7 天、已被删、已审核待发布一律不计入。达成率 = 已留存 7 天 ÷ 目标（合计按总目标、产品行按小项目标）；「留存率」是质量指标，与达成率不同。<br>
-      <b>目标口径：</b>Post 发帖与 Comment 评论<b>分开考核</b>。「总目标」是全项目硬性指标（发帖 60 篇 / 评论 25 条，均按留存 7 天考核）；下方「分产品小项目标」只是内部分配，<b>可随时灵活调整、允许与总目标不一致</b>，看板整体达成率始终按总目标计算。<b>曝光（Impressions）仅统计已留存 7 天的 Post 发帖</b>，Comment 不产生曝光数据；曝光目标是<b>全部产品共用的同一个目标</b>，不按产品拆分。
-    </div>
     <div class="row-2" style="margin-top:12px">
       <div class="field"><label>发帖总目标（篇）· 全项目 · 按留存 7 天考核</label><input id="kpiPosts" type="number" min="0"></div>
       <div class="field"><label>评论总目标（条）· 全项目 · 按留存 7 天考核</label><input id="kpiComments" type="number" min="0"></div>
@@ -73,8 +69,8 @@
       <div class="field"><label>共用曝光目标上限（万）· 仅留存 7 天 Post</label><input id="kpiImpMax" type="number" min="0" step="1"></div>
     </div>
 
-    <div class="sub-target-head">分产品小项目标 <span>按留存 7 天考核 · 内部分配额 · 可灵活调整 · 留空 = 不单独设目标</span></div>
-    <p class="desc" style="margin:0 0 8px">最右列控制<b>看板上哪些产品有独立进度块</b>：默认勾选 Hy4 正式版 / Hy4 Flash / WorkBuddy；AMA 等历史分组不勾选，默认在分产品表与留存图中收起（数据仍保留，可在发布明细里查）。</p>
+    <div class="sub-target-head">分产品小项目标 <span>留空 = 不单独设目标</span></div>
+    <p class="desc" style="margin:0 0 8px">最右列控制<b>看板上哪些产品有独立进度块</b>；未勾选的历史分组数据仍保留，可在发布明细里查。</p>
     <table class="sub-table">
       <thead><tr><th class="left">产品</th><th>发帖小项目标（篇）</th><th>评论小项目标（条）</th><th>单独进度卡</th></tr></thead>
       <tbody id="subTargetBody"></tbody>
@@ -167,10 +163,8 @@
   </div>
 
   <div class="foot" style="margin-top:20px">
-    <b>两种更正方式：</b>① 整批数据变化 → 改 Excel 后在第 2 步重新上传；② 个别数字 / 状态写错 → 在第 3 步逐条校正表格里直接改（可按 发帖 Posts / 评论 Comments 分页）。两者可以叠加，逐条校正会自动回填到新版 Excel 解析结果上。<br>
-    <b>KPI 口径：</b>发布不等于达成 —— <b>只有「留存满 7 天」的内容才计入 KPI 达成率</b>。把某条的留存状态改成「已被删」会减少达成数，改成「未满 7 天」则该条暂不计入、满 7 天后再计入。<br>
-    <b>目标口径：</b>总目标（发帖 60 篇 / 评论 25 条）与共用曝光目标属于全项目层级，均按留存 7 天考核；分产品小项目标只是内部分配额，可自由调整且不必加总等于总目标。曝光仅统计已留存 7 天的 Post 发帖，评论行留空即可，不要填 0。<br>
-    <b>注意：</b>Excel 中「Posts」「Comments」两个区块的标题行请保留，新增数据行直接插入各自区块内即可；「已审核」不计入实际发布；曝光空值代表未采集；所有改动都要点第 4 步「发布」才会上线。
+    <b>两种更正方式：</b>① 整批数据变化 → 改 Excel 后在第 2 步重新上传；② 个别数字 / 状态写错 → 在第 3 步逐条校正表格里直接改。两者可叠加，逐条校正会自动回填到新版 Excel 解析结果上。<br>
+    <b>注意：</b>Excel 中「Posts」「Comments」两个区块的标题行请保留；空值留空代表「未采集」，不要填 0；所有改动都要点第 4 步「发布」才会上线。
   </div>
 </div>
 

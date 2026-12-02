@@ -21,7 +21,7 @@
       <input id="pw" class="gate-input" type="password" placeholder="请输入访问密码" autocomplete="current-password" autofocus>
       <button id="unlockBtn" class="btn-primary">进入看板</button>
       <p id="gateError" class="gate-error"></p>
-      <p class="gate-note">数据文件以 AES-256-GCM 加密存储，密码仅在您的浏览器本地用于解密，不会上传或记录。<br>如需更新数据或更改密码，请打开后台管理页 <span class="code-link">/admin.html</span>。</p>
+      <p class="gate-note">更新数据请打开后台管理页 <span class="code-link">/admin.html</span></p>
     </div>
     <p class="gate-foot">© Tencent Hy4 Reddit UGC · Confidential</p>
   </div>
@@ -47,84 +47,30 @@
   </header>
 
   <main class="wrap">
-    <div class="scope-note" id="scopeNote"></div>
 
     <section class="section">
       <div class="section-head">
-        <h2>总目标达成 · 以留存 7 天计</h2>
-        <span class="hint">只有留存满 7 天计入 KPI · 实际发布为过程量不计入 · Post 与 Comment 分开考核</span>
+        <h2>总目标达成</h2>
       </div>
       <div class="goal-grid" id="goalGrid"></div>
     </section>
 
     <section class="section">
       <div class="section-head">
-        <h2>主力产品进度 · 单独看</h2>
-        <span class="hint">每块大数字与达成率均按已留存 7 天计；块内 Post 与 Comment 上下完全分开；AMA 量级小且已结束投放，不单独出块</span>
+        <h2>主力产品进度</h2>
         <span class="spacer"></span>
-        <button id="legacyToggle" class="toggle-btn" type="button" aria-pressed="false">＋ 在表格中显示 AMA 等历史产品</button>
+        <button id="legacyToggle" class="toggle-btn" type="button" aria-pressed="false">＋ 显示 AMA 等历史产品</button>
       </div>
       <div class="pcard-grid" id="productGrid"></div>
-      <p class="type-note" id="productCardNote" style="margin-top:10px"></p>
     </section>
 
     <section class="section">
       <div class="section-head">
-        <h2>分产品达成明细</h2>
-        <span class="hint">两张表完全独立：上表只看发帖、下表只看评论，不做合并合计；KPI 达成率按已留存 7 天 ÷ 目标计算，实际发布单列作过程量</span>
-      </div>
-
-      <div class="type-title"><span class="pill post">📝 Post · 发帖</span>按产品拆解</div>
-      <p class="type-note"><b>「计入 KPI」= 已留存 7 天</b>，达成率 = 计入 KPI 数 ÷ 目标；<b>「实际发布」是过程量，不计入 KPI</b>；「留存率」是质量指标，与达成率不同。<b>曝光仅 Post 发帖有数据</b>，「留存帖曝光 / 篇均曝光」是各产品对<b>同一个共用曝光目标</b>的贡献量，不是各产品自己的目标。</p>
-      <div class="panel table-scroll split-table post">
-        <table id="postTable">
-          <thead>
-            <tr>
-              <th class="left">产品</th>
-              <th>小项目标<br><span style="font-weight:400">(可灵活调整)</span></th>
-              <th>计入 KPI<br><span style="font-weight:400">(已留存 7 天)</span></th>
-              <th>KPI 达成率</th>
-              <th>实际发布<br><span style="font-weight:400">(过程量·不计 KPI)</span></th>
-              <th>未满 7 天</th><th>已被删</th>
-              <th>留存率<br><span style="font-weight:400">(质量指标)</span></th>
-              <th>留存帖曝光<br><span style="font-weight:400">(仅 Post)</span></th><th>篇均曝光</th>
-            </tr>
-          </thead>
-          <tbody id="postBody"></tbody>
-        </table>
-        <div class="alloc-note" id="postAllocNote"></div>
-      </div>
-
-      <div class="type-title" style="margin-top:22px"><span class="pill comment">💬 Comment · 评论</span>按产品拆解</div>
-      <p class="type-note"><b>「计入 KPI」= 已留存 7 天</b>，达成率 = 计入 KPI 数 ÷ 目标；<b>实际发布不计入 KPI</b>；「留存率」是质量指标。<b>评论没有曝光数据，不参与曝光目标计算</b>，因此本表不含任何曝光列。</p>
-      <div class="panel table-scroll split-table comment">
-        <table id="commentTable">
-          <thead>
-            <tr>
-              <th class="left">产品</th>
-              <th>小项目标<br><span style="font-weight:400">(可灵活调整)</span></th>
-              <th>计入 KPI<br><span style="font-weight:400">(已留存 7 天)</span></th>
-              <th>KPI 达成率</th>
-              <th>实际发布<br><span style="font-weight:400">(过程量·不计 KPI)</span></th>
-              <th>未满 7 天</th><th>已被删</th>
-              <th>留存率<br><span style="font-weight:400">(质量指标)</span></th>
-            </tr>
-          </thead>
-          <tbody id="commentBody"></tbody>
-        </table>
-        <div class="alloc-note" id="commentAllocNote"></div>
-      </div>
-    </section>
-
-    <section class="section">
-      <div class="section-head">
-        <h2>投放健康度 · 分开看</h2>
-        <span class="hint">留存结构按内容形式拆成两张图；节奏图浅色柱为发布（过程量）、深色柱为留存 7 天（计入 KPI）；默认只列主力产品</span>
+        <h2>投放健康度</h2>
       </div>
       <div class="two-col health">
         <div class="panel panel-pad">
           <p class="panel-title">📝 Post 发帖 · 各产品留存结构</p>
-          <p class="panel-sub">仅已发布的发帖，最终状态分布</p>
           <div id="postRetBars"></div>
           <div class="legend">
             <span><i style="background:#2ca873"></i>已留存 7 天</span>
@@ -134,7 +80,6 @@
         </div>
         <div class="panel panel-pad">
           <p class="panel-title">💬 Comment 评论 · 各产品留存结构</p>
-          <p class="panel-sub">仅已发布的评论，最终状态分布</p>
           <div id="commentRetBars"></div>
           <div class="legend">
             <span><i style="background:#2ca873"></i>已留存 7 天</span>
@@ -145,14 +90,12 @@
       </div>
       <div class="panel panel-pad" style="margin-top:14px">
         <p class="panel-title">发布 vs 留存 7 天 · 按周（Post / Comment 并列）</p>
-        <p class="panel-sub">浅色柱 = 实际发布（<b>过程量，不计入 KPI</b>），深色柱 = 其中已留存 7 天（<b>计入 KPI</b>）；蓝色为发帖、紫色为评论，两类不合并</p>
         <div id="weekChart" class="chart"></div>
         <div class="week-legend">
-          <span><i style="background:#c9d8ff"></i>Post 发布（不计 KPI）</span>
-          <span><i style="background:#2f6bff"></i>Post 留存 7 天（计 KPI）</span>
-          <span><i style="background:#dcd2ff"></i>Comment 发布（不计 KPI）</span>
-          <span><i style="background:#a48bff"></i>Comment 留存 7 天（计 KPI）</span>
-          <span style="color:var(--muted)">柱顶「留 a / b」= 该周计入 KPI 的发帖 / 评论数</span>
+          <span><i style="background:#c9d8ff"></i>Post 发布</span>
+          <span><i style="background:#2f6bff"></i>Post 留存 7 天</span>
+          <span><i style="background:#dcd2ff"></i>Comment 发布</span>
+          <span><i style="background:#a48bff"></i>Comment 留存 7 天</span>
         </div>
       </div>
     </section>
@@ -160,7 +103,6 @@
     <section class="section">
       <div class="section-head">
         <h2>发布明细</h2>
-        <span class="hint">按内容形式分页，互不混排；点击表头分页切换</span>
       </div>
       <div class="panel">
         <div class="detail-tabs">
@@ -179,7 +121,6 @@
           <input id="fSearch" type="search" placeholder="搜索标题 / 版块 / 内容…">
           <span class="filter-count" id="detailCount"></span>
         </div>
-        <div class="alloc-note" id="detailNote"></div>
         <div class="detail-scroll">
           <table>
             <thead id="detailHead"></thead>
@@ -190,15 +131,11 @@
       </div>
     </section>
 
-    <div class="foot" id="footNote"></div>
-
     <!-- appendix: deliberately placed at the very bottom of the dashboard -->
     <section class="section appendix">
       <div class="section-head">
         <h2>附录 · 删帖补发追踪</h2>
-        <span class="hint" id="trackerHint"></span>
       </div>
-      <p class="type-note">仅涉及 <b>Post 发帖</b>；评论没有曝光数据，不进入本追踪表的「删前曝光」口径。<b>已删帖不计入 KPI</b>；补发后的新帖须重新留存满 7 天才计入达成。本表为复盘附录，放在看板最底部。</p>
       <div class="panel table-scroll">
         <table>
           <thead>

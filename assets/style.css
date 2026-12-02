@@ -98,7 +98,6 @@ a:hover { text-decoration: underline; }
 .section.appendix .section-head h2 { color: var(--text-2); }
 .section-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 13px; flex-wrap: wrap; }
 .section-head h2 { font-size: 15.5px; margin: 0; font-weight: 700; letter-spacing: -.2px; }
-.section-head .hint { font-size: 12px; color: var(--muted); }
 .section-head .spacer { margin-left: auto; }
 
 /* ---------- KPI cards ---------- */
@@ -153,9 +152,6 @@ tbody tr.zero-row { color: var(--muted); }
 .type-tag { font-size: 11px; padding: 2px 7px; border-radius: 5px; background: #f1f4f9; color: var(--text-2); }
 .type-tag.post { background: var(--accent-soft); color: var(--accent); }
 .type-tag.comment { background: #f2eefe; color: var(--purple); }
-.mini-bar { display: inline-flex; align-items: center; gap: 7px; justify-content: flex-end; }
-.mini-bar .track { width: 52px; height: 5px; border-radius: 4px; background: #eef1f5; overflow: hidden; }
-.mini-bar .track > i { display: block; height: 100%; border-radius: 4px; }
 .num-strong { font-weight: 650; }
 .num-dim { color: var(--muted); }
 .rate-good { color: var(--green); font-weight: 650; }
@@ -212,9 +208,11 @@ tbody tr.zero-row { color: var(--muted); }
 .more-box { text-align: center; padding: 12px; border-top: 1px solid var(--border); }
 
 /* ---------- footer ---------- */
-.foot { margin-top: 28px; padding: 18px 20px; background: #fff; border: 1px solid var(--border); border-radius: var(--radius); font-size: 11.5px; color: var(--muted); line-height: 1.85; }
+.foot {
+  margin-top: 28px; padding: 14px 18px; background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); font-size: 11.5px; color: var(--muted); line-height: 1.8;
+}
 .foot b { color: var(--text-2); }
-.foot ul { margin: 6px 0 0; padding-left: 18px; }
 
 /* ---------- toast ---------- */
 .toast {
@@ -328,11 +326,6 @@ details.advanced summary { cursor: pointer; font-size: 12px; color: var(--text-2
 details.advanced .field { margin-top: 12px; }
 
 /* ---------- KPI hierarchy: overall target vs flexible per-product allocation ---------- */
-.kpi-note {
-  background: #f3f7ff; border: 1px solid #d9e5ff; border-left: 3px solid var(--accent);
-  border-radius: 9px; padding: 11px 14px; font-size: 11.8px; line-height: 1.85; color: var(--text-2);
-}
-.kpi-note b { color: var(--text); }
 .sub-target-head {
   margin: 20px 0 2px; font-size: 12.5px; font-weight: 700; color: var(--text-2);
   display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
@@ -366,18 +359,6 @@ details.advanced .field { margin-top: 12px; }
 .edit-tab.active { background: var(--accent); border-color: var(--accent); color: #fff; }
 
 /* ---------- dashboard: Post / Comment split ---------- */
-.scope-note {
-  margin-top: 22px; background: #fff; border: 1px solid var(--border); border-left: 3px solid var(--accent);
-  border-radius: 10px; padding: 12px 16px; font-size: 12px; line-height: 1.8; color: var(--text-2);
-}
-.scope-note .line + .line { margin-top: 4px; }
-.scope-note b { color: var(--text); }
-.scope-tag {
-  display: inline-block; font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 5px;
-  background: var(--accent-soft); color: var(--accent); margin-right: 6px; vertical-align: 1px;
-}
-.scope-tag.comment { background: #f2eefe; color: var(--purple); }
-.scope-tag.rule-kpi { background: var(--amber-soft); color: #a3650c; }
 .goal-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin-top: 14px; }
 .goal {
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
@@ -409,23 +390,6 @@ details.advanced .field { margin-top: 12px; }
 .goal-foot .v.g { color: var(--green); }
 .goal-foot .v.r { color: var(--red); }
 .goal-foot .v.a { color: var(--amber); }
-.type-title {
-  display: flex; align-items: center; gap: 9px; font-size: 13.5px; font-weight: 700; margin: 0 0 3px;
-}
-.type-title .pill { font-size: 10.5px; font-weight: 700; padding: 2px 9px; border-radius: 6px; }
-.type-title .pill.post { background: var(--accent-soft); color: var(--accent); }
-.type-title .pill.comment { background: #f2eefe; color: var(--purple); }
-.type-note { font-size: 11.5px; color: var(--muted); margin: 0 0 11px; line-height: 1.7; }
-.type-note b { color: var(--text-2); }
-.split-table { margin-bottom: 16px; }
-.split-table thead th { background: #f6f9ff; }
-.split-table.comment thead th { background: #faf7ff; }
-.split-table tbody tr.total-row td { background: #f7f9fd; }
-.split-table .target-cell { color: var(--text-2); }
-.split-table .target-cell em { font-style: normal; font-size: 10px; color: var(--muted); display: block; }
-.alloc-note { font-size: 11.5px; color: var(--muted); padding: 10px 14px; background: var(--surface-2); border-top: 1px solid var(--border); }
-.alloc-note b { color: var(--text-2); }
-.alloc-note .warn { color: var(--amber); font-weight: 600; }
 .two-col.health { margin-top: 14px; }
 .health .panel-pad { min-height: 250px; }
 .week-legend { display: flex; gap: 16px; font-size: 11.5px; color: var(--muted); margin-top: 10px; flex-wrap: wrap; }
@@ -495,7 +459,6 @@ details.advanced .field { margin-top: 12px; }
 .pbar > i { display: block; height: 100%; border-radius: 5px; transition: width .5s ease; }
 .pblock.post .pbar > i { background: var(--accent); }
 .pblock.comment .pbar > i { background: var(--purple); }
-.prate-note { font-size: 10px; color: var(--muted); margin-top: 5px; line-height: 1.4; min-height: 14px; }
 .pmetrics { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; margin-top: auto; padding-top: 10px; }
 .pmetrics > div {
   display: flex; align-items: baseline; justify-content: space-between; gap: 6px; min-width: 0;
