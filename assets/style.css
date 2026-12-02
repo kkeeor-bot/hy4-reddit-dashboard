@@ -154,6 +154,9 @@ tbody tr.zero-row { color: var(--muted); }
 .type-tag.comment { background: #f2eefe; color: var(--purple); }
 .num-strong { font-weight: 650; }
 .num-dim { color: var(--muted); }
+/* impressions of posts that are not 7-day-retained: shown as raw collected
+   data but visually de-emphasised because they never enter the exposure total */
+.imp-excluded { color: var(--muted); opacity: .55; font-weight: 400; }
 .rate-good { color: var(--green); font-weight: 650; }
 .rate-warn { color: var(--amber); font-weight: 650; }
 .rate-bad { color: var(--red); font-weight: 650; }

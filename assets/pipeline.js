@@ -374,7 +374,7 @@
         target: k ? (type === 'post' ? k.posts : k.comments) : null,
         actual: 0, inReview: 0, retained: 0, pending: 0, deleted: 0,
         impressionsRetained: 0, impressionsAll: 0,
-        upvotes: 0, commentsReceived: 0, retainedImpCount: 0
+        upvotes: 0, upvotesRetained: 0, commentsReceived: 0, retainedImpCount: 0
       };
     }
 
@@ -404,7 +404,10 @@
             row.retainedImpCount++;
           }
         }
-        if (r.metrics && r.metrics.upvotes) row.upvotes += r.metrics.upvotes;
+        if (r.metrics && r.metrics.upvotes) {
+          row.upvotes += r.metrics.upvotes;
+          if (r.retention === 'retained') row.upvotesRetained += r.metrics.upvotes;
+        }
         if (r.metrics && r.metrics.commentsReceived) row.commentsReceived += r.metrics.commentsReceived;
       }
     });
@@ -433,7 +436,8 @@
       retained: totalRetained, pending: totalPending, deleted: totalDeleted,
       impressionsRetained: sum('impressionsRetained'),
       impressionsAll: sum('impressionsAll'),
-      upvotes: sum('upvotes'), commentsReceived: sum('commentsReceived'),
+      upvotes: sum('upvotes'), upvotesRetained: sum('upvotesRetained'),
+      commentsReceived: sum('commentsReceived'),
       trackerPending: (ds.deletedTracker || []).filter(function (t) { return t.repostStatus === 'pending'; }).length
     };
     totals.published = totals.posts + totals.comments;
@@ -491,8 +495,9 @@
         wk[isPost ? 'postsRetained' : 'commentsRetained']++;
       }
       if (r.retention === 'deleted') wk.deleted++;
-      /* impressions belong to posts only */
-      if (isPost && r.metrics && r.metrics.impressions && r.retention === 'retained') wk.impressions += r.metrics.impressions;
+      /* impressions belong to posts only, and ONLY 7-day-retained ones count */
+      if (isPost && r.status === 'published' && r.retention === 'retained' &&
+          r.metrics && r.metrics.impressions) wk.impressions += r.metrics.impressions;
     });
     var byWeek = Object.keys(weeks).sort().map(function (k) { return weeks[k]; });
 

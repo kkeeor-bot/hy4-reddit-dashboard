@@ -224,10 +224,10 @@
         sub: '共用目标 <b>' + fmt(t.impTargetMin) + ' – ' + fmt(t.impTargetMax) + '</b> · 进度 <b>' + pct(impProgress) + '</b>',
         bar: impProgress,
         foot: [
-          { k: '计入 KPI 帖数', v: fmt(t.postRetained) },
+          { k: '已留存 7 天帖', v: fmt(t.postRetained) },
+          { k: '有曝光数据', v: fmt(countRetainedImpressions()) },
           { k: '篇均曝光', v: t.postRetained ? fmt(Math.round(t.impressionsRetained / Math.max(1, countRetainedImpressions()))) : '—' },
-          { k: '全部帖累计曝光', v: fmt(t.impressionsAll) },
-          { k: 'Upvotes', v: fmt(t.upvotes) }
+          { k: '留存帖 Upvotes', v: fmt(t.upvotesRetained) }
         ]
       }
     ];
@@ -485,7 +485,11 @@
         '<td class="left">' + badge(r.retention, r.status) + '</td>';
       if (isPost) {
         var eng = engagementOf(r);
-        html += '<td>' + (r.metrics.impressions !== null && r.metrics.impressions !== undefined ? fmt(r.metrics.impressions) : '<span class="num-dim">—</span>') + '</td>' +
+        var impRaw = r.metrics.impressions;
+        var impDim = impRaw !== null && impRaw !== undefined &&
+          !(r.status === 'published' && r.retention === 'retained');
+        html += '<td' + (impDim ? ' class="imp-excluded"' : '') + '>' +
+          (impRaw !== null && impRaw !== undefined ? fmt(impRaw) : '<span class="num-dim">—</span>') + '</td>' +
           '<td>' + (r.metrics.upvotes !== null && r.metrics.upvotes !== undefined ? fmt(r.metrics.upvotes) : '<span class="num-dim">—</span>') + '</td>' +
           '<td>' + (r.metrics.commentsReceived !== null && r.metrics.commentsReceived !== undefined ? fmt(r.metrics.commentsReceived) : '<span class="num-dim">—</span>') + '</td>' +
           '<td>' + (eng === null ? '<span class="num-dim">—</span>' : '<b class="eng-cell">' + fmt(eng) + '</b>') + '</td>' +
