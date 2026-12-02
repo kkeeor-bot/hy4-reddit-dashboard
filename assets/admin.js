@@ -1020,14 +1020,16 @@
 
   async function boot() {
     wireEvents();
+    var auto = false;
     try {
       var blob = await fetchBlob();
       state.blob = blob;
-      if (await trySessionUnlock(blob)) return;
+      auto = await trySessionUnlock(blob);
     } catch (e) {
       msg('unlockMsg', '读取线上数据失败：' + (e.message || e), 'err');
     }
-    $('step1').hidden = false;
+    if (!auto) $('step1').hidden = false;
+    document.documentElement.setAttribute('data-admin-ready', '1');
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
