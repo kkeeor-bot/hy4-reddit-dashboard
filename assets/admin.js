@@ -363,7 +363,7 @@
 
   /* ---------- inline record editor ---------- */
   function initEditFilters() {
-    $('eProduct').innerHTML = '<option value="">全部产品</option>' +
+    $('eProduct').innerHTML = '<option value="">全部产品 / 活动</option>' +
       PRODUCT_OPTS.map(function (o) { return '<option value="' + o[0] + '">' + esc(o[1]) + '</option>'; }).join('');
   }
   function filteredEdit() {

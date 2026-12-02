@@ -57,9 +57,7 @@
 
     <section class="section">
       <div class="section-head">
-        <h2>主力产品进度</h2>
-        <span class="spacer"></span>
-        <button id="legacyToggle" class="toggle-btn" type="button" aria-pressed="false">＋ 显示 AMA 等历史产品</button>
+        <h2>产品进度</h2>
       </div>
       <div class="pcard-grid" id="productGrid"></div>
     </section>
@@ -67,10 +65,12 @@
     <section class="section">
       <div class="section-head">
         <h2>投放健康度</h2>
+        <span class="spacer"></span>
+        <button id="legacyToggle" class="toggle-btn" type="button" aria-pressed="false">＋ 显示 AMA 等活动</button>
       </div>
       <div class="two-col health">
         <div class="panel panel-pad">
-          <p class="panel-title">📝 Post 发帖 · 各产品留存结构</p>
+          <p class="panel-title">📝 Post 发帖 · 留存结构</p>
           <div id="postRetBars"></div>
           <div class="legend">
             <span><i style="background:#2ca873"></i>已留存 7 天</span>
@@ -79,23 +79,13 @@
           </div>
         </div>
         <div class="panel panel-pad">
-          <p class="panel-title">💬 Comment 评论 · 各产品留存结构</p>
+          <p class="panel-title">💬 Comment 评论 · 留存结构</p>
           <div id="commentRetBars"></div>
           <div class="legend">
             <span><i style="background:#2ca873"></i>已留存 7 天</span>
             <span><i style="background:#f0b45c"></i>发布未满 7 天</span>
             <span><i style="background:#e26872"></i>已被删 / 过滤</span>
           </div>
-        </div>
-      </div>
-      <div class="panel panel-pad" style="margin-top:14px">
-        <p class="panel-title">发布 vs 留存 7 天 · 按周（Post / Comment 并列）</p>
-        <div id="weekChart" class="chart"></div>
-        <div class="week-legend">
-          <span><i style="background:#c9d8ff"></i>Post 发布</span>
-          <span><i style="background:#2f6bff"></i>Post 留存 7 天</span>
-          <span><i style="background:#dcd2ff"></i>Comment 发布</span>
-          <span><i style="background:#a48bff"></i>Comment 留存 7 天</span>
         </div>
       </div>
     </section>
@@ -110,7 +100,7 @@
           <button class="detail-tab" data-type="comment">💬 评论 Comments</button>
         </div>
         <div class="filters">
-          <select id="fProduct"><option value="">全部产品</option></select>
+          <select id="fProduct"><option value="">全部产品 / 活动</option></select>
           <select id="fStatus">
             <option value="">全部状态</option><option value="published">已发布</option><option value="in_review">已审核待发布</option>
           </select>
@@ -118,6 +108,14 @@
             <option value="">全部留存状态</option><option value="retained">已留存7天</option>
             <option value="pending">未满7天</option><option value="deleted">已被删</option>
           </select>
+          <select id="fSort" aria-label="排序字段">
+            <option value="date">排序：发布日期</option>
+            <option value="impressions">排序：曝光</option>
+            <option value="engagement">排序：总互动</option>
+            <option value="upvotes">排序：Upvotes</option>
+            <option value="comments">排序：评论数</option>
+          </select>
+          <button id="fSortDir" class="sort-dir" type="button" aria-label="切换排序方向">↓ 从高到低</button>
           <input id="fSearch" type="search" placeholder="搜索标题 / 版块 / 内容…">
           <span class="filter-count" id="detailCount"></span>
         </div>
@@ -140,7 +138,7 @@
         <table>
           <thead>
             <tr>
-              <th class="left">送审批次</th><th class="left">产品</th>
+              <th class="left">送审批次</th><th class="left">产品 / 活动</th>
               <th class="left">Post 标题</th><th class="left">Subreddit</th>
               <th>发布日期</th><th>删前曝光</th><th class="left">状态</th><th class="left">链接</th>
             </tr>

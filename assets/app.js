@@ -8,8 +8,11 @@
  *  3. Overall targets (60 posts / 25 comments) are fixed at project level;
  *     per-product sub-targets are a flexible internal allocation and may not add up.
  *  4. Post and Comment are reported separately everywhere: goals, per-product
- *     tables, retention charts, weekly chart and the detail table.
+ *     progress cards, retention charts and the detail table.
  *  5. Deleted-post tracking is an appendix at the very bottom of the page.
+ *  6. AMA / AMA 预热 are campaign buckets, not products: hidden by default and
+ *     labelled "活动" in the UI. The detail table supports column sorting and
+ *     an "总互动" column (upvotes + comments received, posts only).
  */
 (function () {
   'use strict';
@@ -17,7 +20,11 @@
   var SESSION_KEY = 'hy4_dash_key';
   var SESSION_SALT = 'hy4_dash_salt';
   var DATA_URL = 'data.enc';
-  var state = { ds: null, agg: null, keyBytes: null, blob: '', detailLimit: 25, detailType: 'post', showLegacy: false };
+  var state = {
+    ds: null, agg: null, keyBytes: null, blob: '',
+    detailLimit: 25, detailType: 'post', showLegacy: false,
+    sortKey: 'date', sortDir: 'desc'
+  };
 
   var $ = function (id) { return document.getElementById(id); };
   function esc(s) {
@@ -161,7 +168,6 @@
     renderProductCards(state.agg);
     renderRetentionBars('post', state.agg);
     renderRetentionBars('comment', state.agg);
-    renderWeekChart(state.agg.byWeek);
     renderTracker(ds);
     initFilters(ds);
     renderDetail();
@@ -201,7 +207,7 @@
         ]
       },
       {
-        cls: 'impressions', kind: '👁 留存帖曝光 · 仅 Post', chip: '全部产品共用目标',
+        cls: 'impressions', kind: '👁 留存帖曝光 · 仅 Post', chip: '全项目共用目标',
         value: fmt(t.impressionsRetained), unit: 'views',
         sub: '共用目标 <b>' + fmt(t.impTargetMin) + ' – ' + fmt(t.impTargetMax) + '</b> · 进度 <b>' + pct(impProgress) + '</b>',
         bar: impProgress,
@@ -276,7 +282,7 @@
       if (!pr || !cr) return '';
       return '<article class="pcard" style="--pc:' + prod.color + '">' +
         '<div class="pcard-head"><span class="pdot"></span><b>' + esc(prod.name) + '</b>' +
-          '<span class="pshort">' + esc(prod.short) + '</span><span class="pchip">单独进度块</span></div>' +
+          '<span class="pshort">' + esc(prod.short) + '</span></div>' +
         pcardBlock(pr, 'post', t.targetPosts) +
         pcardBlock(cr, 'comment', t.targetComments) +
       '</article>';
@@ -308,25 +314,6 @@
     $(type === 'post' ? 'postRetBars' : 'commentRetBars').innerHTML = html || '<p class="panel-sub">暂无已发布记录</p>';
   }
 
-  function renderWeekChart(weeks) {
-    if (!weeks.length) { $('weekChart').innerHTML = '<p class="panel-sub">暂无数据</p>'; return; }
-    var max = 1;
-    weeks.slice(-8).forEach(function (w) { max = Math.max(max, w.posts || 0, w.comments || 0); });
-    $('weekChart').innerHTML = weeks.slice(-8).map(function (w) {
-      var h = function (n) { return Math.max(2, Math.round((n || 0) / max * 108)); };
-      return '<div class="chart-col">' +
-        '<div class="val">留 ' + (w.postsRetained || 0) + ' / ' + (w.commentsRetained || 0) + '</div>' +
-        '<div class="chart-bars">' +
-          '<span class="pub-post" style="height:' + h(w.posts) + 'px"></span>' +
-          '<span class="ret-post" style="height:' + h(w.postsRetained) + 'px"></span>' +
-          '<span class="pub-comment" style="height:' + h(w.comments) + 'px"></span>' +
-          '<span class="ret-comment" style="height:' + h(w.commentsRetained) + 'px"></span>' +
-        '</div>' +
-        '<div class="lab">' + shortDate(w.week) + ' 周</div>' +
-      '</div>';
-    }).join('');
-  }
-
   function renderTracker(ds) {
     var list = ds.deletedTracker || [];
     if (!list.length) { $('trackerBody').innerHTML = '<tr><td colspan="8" class="empty">暂无删帖记录</td></tr>'; return; }
@@ -351,16 +338,51 @@
     var current = sel.value;
     var used = {};
     ds.records.forEach(function (r) { used[r.productId] = 1; });
-    sel.innerHTML = '<option value="">全部产品</option>' + P.PRODUCTS.filter(function (p) { return used[p.id]; })
+    sel.innerHTML = '<option value="">全部产品 / 活动</option>' + P.PRODUCTS.filter(function (p) { return used[p.id]; })
       .map(function (p) { return '<option value="' + p.id + '">' + esc(p.name) + '</option>'; }).join('');
     sel.value = current;
+  }
+
+  function metricNum(m, k) {
+    var v = m ? m[k] : null;
+    return (v === null || v === undefined || !isFinite(v)) ? null : Number(v);
+  }
+  /* Upvotes + 收到的评论数 = 总互动；两者都没采集时返回 null（不是 0） */
+  function engagementOf(r) {
+    var u = metricNum(r.metrics, 'upvotes'), c = metricNum(r.metrics, 'commentsReceived');
+    if (u === null && c === null) return null;
+    return (u || 0) + (c || 0);
+  }
+  function effectiveSortKey() {
+    return state.detailType === 'post' ? state.sortKey : 'date';
+  }
+  function sortValue(r, key) {
+    if (key === 'date') return r.publishDate || '';
+    if (key === 'engagement') return engagementOf(r);
+    if (key === 'impressions') return metricNum(r.metrics, 'impressions');
+    if (key === 'upvotes') return metricNum(r.metrics, 'upvotes');
+    if (key === 'comments') return metricNum(r.metrics, 'commentsReceived');
+    return null;
+  }
+  function sortRecords(list, key, dir) {
+    var d = dir === 'asc' ? 1 : -1;
+    return list.slice().sort(function (a, b) {
+      var va = sortValue(a, key), vb = sortValue(b, key);
+      var na = va === null || va === undefined || va === '';
+      var nb = vb === null || vb === undefined || vb === '';
+      if (na && nb) return b.id.localeCompare(a.id);
+      if (na) return 1;                       /* 未采集的空值永远排最后 */
+      if (nb) return -1;
+      var cmp = typeof va === 'string' ? va.localeCompare(vb) : (va - vb);
+      return (cmp ? cmp * d : 0) || b.id.localeCompare(a.id);
+    });
   }
 
   function filteredRecords() {
     var ds = state.ds;
     var fp = $('fProduct').value, fs = $('fStatus').value,
         fr = $('fRetention').value, q = $('fSearch').value.trim().toLowerCase();
-    return ds.records.filter(function (r) {
+    var list = ds.records.filter(function (r) {
       if (r.contentType !== state.detailType) return false;
       if (fp && r.productId !== fp) return false;
       if (fs && r.status !== fs) return false;
@@ -370,23 +392,63 @@
         if (hay.indexOf(q) < 0) return false;
       }
       return true;
-    }).sort(function (a, b) {
-      return (b.publishDate || '').localeCompare(a.publishDate || '') || b.id.localeCompare(a.id);
     });
+    return sortRecords(list, effectiveSortKey(), state.sortDir);
   }
 
-  var POST_HEAD = ['发布日期', '产品', '标题 / 内容摘要', 'Subreddit', '进度', '留存状态', '曝光', 'Upvotes', '评论数', '链接'];
-  var COMMENT_HEAD = ['发布日期', '产品', '评论内容摘要', 'Subreddit', '进度', '留存状态', '评论链接', '原帖链接'];
+  var POST_HEAD = [
+    { label: '发布日期', key: 'date', left: true },
+    { label: '产品 / 活动', left: true },
+    { label: '标题 / 内容摘要', left: true },
+    { label: 'Subreddit', left: true },
+    { label: '进度', left: true },
+    { label: '留存状态', left: true },
+    { label: '曝光', key: 'impressions' },
+    { label: 'Upvotes', key: 'upvotes' },
+    { label: '评论数', key: 'comments' },
+    { label: '总互动', key: 'engagement' },
+    { label: '链接', left: true }
+  ];
+  var COMMENT_HEAD = [
+    { label: '发布日期', key: 'date', left: true },
+    { label: '产品 / 活动', left: true },
+    { label: '评论内容摘要', left: true },
+    { label: 'Subreddit', left: true },
+    { label: '进度', left: true },
+    { label: '留存状态', left: true },
+    { label: '评论链接', left: true },
+    { label: '原帖链接', left: true }
+  ];
+
+  function syncSortUI() {
+    var sel = $('fSort'), isPost = state.detailType === 'post', key = effectiveSortKey();
+    Array.prototype.forEach.call(sel.options, function (o) {
+      o.disabled = !isPost && o.value !== 'date';
+    });
+    sel.value = key;
+    var desc = state.sortDir === 'desc';
+    $('fSortDir').textContent = key === 'date'
+      ? (desc ? '↓ 最新在前' : '↑ 最早在前')
+      : (desc ? '↓ 从高到低' : '↑ 从低到高');
+    $('fSortDir').setAttribute('aria-label', desc ? '当前降序，点击改为升序' : '当前升序，点击改为降序');
+  }
 
   function renderDetail() {
     var isPost = state.detailType === 'post';
     var heads = isPost ? POST_HEAD : COMMENT_HEAD;
-    $('detailHead').innerHTML = '<tr>' + heads.map(function (h, i) {
-      return '<th class="' + (i < 6 || (!isPost && i >= 6) ? 'left' : '') + '">' + h + '</th>';
+    var activeKey = effectiveSortKey();
+    $('detailHead').innerHTML = '<tr>' + heads.map(function (h) {
+      var sortable = !!h.key, active = sortable && h.key === activeKey;
+      return '<th class="' + (h.left ? 'left ' : '') + (sortable ? 'sortable ' : '') +
+        (active ? 'sort-active' : '') + '"' +
+        (sortable ? ' data-sort="' + h.key + '" title="点击按此列排序"' : '') + '>' +
+        esc(h.label) + (active ? '<span class="sort-arrow">' + (state.sortDir === 'desc' ? '↓' : '↑') + '</span>' : '') +
+        '</th>';
     }).join('') + '</tr>';
     Array.prototype.forEach.call(document.querySelectorAll('.detail-tab'), function (b) {
       b.classList.toggle('active', b.getAttribute('data-type') === state.detailType);
     });
+    syncSortUI();
 
     var all = filteredRecords();
     var shown = all.slice(0, state.detailLimit);
@@ -410,9 +472,11 @@
         '<td class="left">' + (r.status === 'published' ? '<span class="badge retained" style="background:#eef3ff;color:#2f6bff">已发布</span>' : '<span class="badge review">已审核</span>') + '</td>' +
         '<td class="left">' + badge(r.retention, r.status) + '</td>';
       if (isPost) {
+        var eng = engagementOf(r);
         html += '<td>' + (r.metrics.impressions !== null && r.metrics.impressions !== undefined ? fmt(r.metrics.impressions) : '<span class="num-dim">—</span>') + '</td>' +
           '<td>' + (r.metrics.upvotes !== null && r.metrics.upvotes !== undefined ? fmt(r.metrics.upvotes) : '<span class="num-dim">—</span>') + '</td>' +
           '<td>' + (r.metrics.commentsReceived !== null && r.metrics.commentsReceived !== undefined ? fmt(r.metrics.commentsReceived) : '<span class="num-dim">—</span>') + '</td>' +
+          '<td>' + (eng === null ? '<span class="num-dim">—</span>' : '<b class="eng-cell">' + fmt(eng) + '</b>') + '</td>' +
           '<td class="left">' + extLink(r.urls.content, '原帖') + '</td>';
       } else {
         html += '<td class="left">' + extLink(r.urls.comment, '评论') + '</td>' +
@@ -433,7 +497,7 @@
       state.showLegacy = !state.showLegacy;
       var b = $('legacyToggle');
       b.setAttribute('aria-pressed', String(state.showLegacy));
-      b.textContent = state.showLegacy ? '－ 收起 AMA 等历史产品' : '＋ 显示 AMA 等历史产品';
+      b.textContent = state.showLegacy ? '－ 隐藏 AMA 等活动' : '＋ 显示 AMA 等活动';
       renderRetentionBars('post', state.agg);
       renderRetentionBars('comment', state.agg);
     });
@@ -443,6 +507,27 @@
         state.detailLimit = 25;
         renderDetail();
       });
+    });
+    $('fSort').addEventListener('change', function () {
+      var next = this.value;
+      if (next !== state.sortKey) state.sortDir = 'desc';   /* 换字段默认从高到低 / 最新在前 */
+      state.sortKey = next;
+      state.detailLimit = 25;
+      renderDetail();
+    });
+    $('fSortDir').addEventListener('click', function () {
+      state.sortDir = state.sortDir === 'desc' ? 'asc' : 'desc';
+      state.detailLimit = 25;
+      renderDetail();
+    });
+    $('detailHead').addEventListener('click', function (e) {
+      var th = e.target.closest('th[data-sort]');
+      if (!th) return;
+      var key = th.getAttribute('data-sort');
+      if (key === effectiveSortKey()) state.sortDir = state.sortDir === 'desc' ? 'asc' : 'desc';
+      else { state.sortKey = key; state.sortDir = 'desc'; }
+      state.detailLimit = 25;
+      renderDetail();
     });
     ['fProduct', 'fStatus', 'fRetention'].forEach(function (id) {
       $(id).addEventListener('change', function () { state.detailLimit = 25; renderDetail(); });
