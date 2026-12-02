@@ -224,7 +224,7 @@ thead th.sort-active { color: var(--accent); background: #eaf1ff; }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
 /* ---------- admin ---------- */
-.admin-wrap { max-width: 900px; margin: 0 auto; padding: 40px 24px 70px; }
+.admin-wrap { max-width: 1210px; margin: 0 auto; padding: 40px 24px 70px; }
 .admin-head { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
 .admin-head h1 { font-size: 20px; margin: 0; letter-spacing: -.3px; }
 .admin-head .brand-mark { width: 34px; height: 34px; border-radius: 9px; font-size: 11px; }
@@ -244,6 +244,7 @@ thead th.sort-active { color: var(--accent); background: #eaf1ff; }
 .field textarea { min-height: 130px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; resize: vertical; }
 .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .upload {
+  display: block;
   border: 1.5px dashed var(--border-strong); border-radius: 11px; padding: 26px; text-align: center;
   background: var(--surface-2); cursor: pointer; transition: .16s;
 }
@@ -295,8 +296,8 @@ thead th.sort-active { color: var(--accent); background: #eaf1ff; }
 .edit-toolbar input { flex: 1; min-width: 170px; }
 .edit-toolbar select:focus, .edit-toolbar input:focus { border-color: var(--accent); }
 .edit-toolbar .count { margin-left: auto; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
-.edit-scroll { max-height: 460px; overflow: auto; border: 1px solid var(--border); border-radius: 10px; }
-.edit-scroll table { min-width: 1180px; }
+.edit-scroll { max-height: 540px; overflow: auto; border: 1px solid var(--border); border-radius: 10px; }
+.edit-scroll table { min-width: 960px; }
 .edit-scroll thead th { position: sticky; top: 0; z-index: 2; background: #f4f7fc; }
 .edit-scroll tbody td { padding: 6px 7px; border-bottom: 1px solid #f0f2f6; vertical-align: middle; }
 .edit-scroll tbody tr.edited { background: #fffaf0; }
@@ -465,3 +466,113 @@ details.advanced .field { margin-top: 12px; }
 .pmetrics .wide.note .k { color: var(--text-2); font-weight: 600; }
 @media (max-width: 1150px) { .pcard-grid { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 700px) { .pcard-grid { grid-template-columns: 1fr; } }
+
+
+/* ---------- admin workbench v2 ---------- */
+.admin-card h2 .h2-sub { font-size: 11.5px; font-weight: 400; color: var(--muted); }
+.unlock-row { max-width: 620px; margin-top: 14px; }
+
+.pubbar {
+  position: sticky; top: 0; z-index: 30; margin: 18px 0 16px;
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  background: #fff; border: 1px solid var(--border-strong); border-radius: 12px;
+  box-shadow: 0 6px 24px rgba(20,30,50,.09); padding: 11px 16px;
+}
+.tb-left { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.tb-left b { font-size: 12.5px; display: block; }
+.tb-sub { font-size: 11px; color: var(--muted); display: block; }
+.tb-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--green); flex: none; box-shadow: 0 0 0 4px var(--green-soft); }
+.tb-dot.dirty { background: var(--amber); box-shadow: 0 0 0 4px var(--amber-soft); }
+.tb-right { margin-left: auto; display: flex; gap: 8px; }
+.tb-right .btn { height: 33px; }
+
+.restore-bar {
+  display: flex; align-items: center; gap: 9px; flex-wrap: wrap;
+  background: var(--accent-soft); border: 1px solid #d3e0ff; color: var(--text-2);
+  border-radius: 10px; padding: 10px 14px; margin-bottom: 16px; font-size: 12.5px;
+}
+.restore-bar .btn { height: 30px; padding: 0 12px; }
+
+.diff-box {
+  margin-top: 12px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--surface-2); padding: 12px 14px; font-size: 12px;
+}
+.diff-head b { color: var(--accent); font-size: 13px; }
+.diff-sub { color: var(--muted); font-size: 11.5px; margin-top: 4px; }
+.diff-box details { margin-top: 8px; }
+.diff-box summary { cursor: pointer; font-size: 11.5px; color: var(--accent); font-weight: 600; }
+.diff-list {
+  margin-top: 8px; max-height: 220px; overflow: auto; line-height: 1.9;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px;
+}
+.diff-add { color: var(--green); }
+.diff-del { color: var(--red); }
+.diff-chg { color: var(--text-2); }
+.dim { color: var(--muted); font-size: 11px; }
+
+.bulk-bar {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  background: #fffaf0; border: 1px solid #f2dfba; border-radius: 9px;
+  padding: 9px 12px; margin-bottom: 10px; font-size: 11.5px;
+}
+.bulk-bar b { color: #a3650c; }
+.bulk-bar label { display: inline-flex; align-items: center; gap: 5px; color: var(--text-2); }
+.bulk-bar select { height: 28px; padding: 0 7px; border: 1px solid var(--border-strong); border-radius: 6px; background: #fff; font-size: 11.5px; }
+.bulk-bar .btn { height: 28px; padding: 0 12px; }
+.bulk-sep { width: 1px; height: 20px; background: #eadfc8; }
+
+.edit-scroll th.right { text-align: right; }
+.edit-scroll th.c-check, .edit-scroll td.c-check { width: 48px; text-align: center; white-space: nowrap; }
+.edit-scroll th.c-act, .edit-scroll td.c-act { width: 36px; text-align: center; }
+.c-check input[type=checkbox] { accent-color: var(--accent); width: 14px; height: 14px; cursor: pointer; vertical-align: middle; }
+.row-exp {
+  border: 0; background: transparent; color: var(--muted); cursor: pointer;
+  font-size: 15px; line-height: 1; padding: 2px 3px; margin-left: 2px; border-radius: 4px;
+  display: inline-block; transition: transform .15s;
+}
+.row-exp:hover { color: var(--accent); background: var(--accent-soft); }
+.row-exp.open { transform: rotate(90deg); color: var(--accent); }
+.title-cell { position: relative; min-width: 250px; }
+.title-cell .type-tag { margin-right: 5px; font-size: 10px; padding: 1px 5px; }
+.title-cell .cell-input.title { min-width: 180px; width: calc(100% - 32px); }
+.edited-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); margin-right: 5px; vertical-align: middle; }
+.cell-changed { background: var(--amber-soft) !important; border-color: #f0d9ae !important; }
+.cell-input.sub { min-width: 88px; }
+.edit-scroll tr.detail-row > td { padding: 0 !important; background: #f8fafd; }
+.rec-detail { padding: 12px 16px 14px 58px; border-bottom: 1px solid var(--border); }
+.rd-meta { font-size: 11px; color: var(--muted); margin-bottom: 9px; }
+.rd-meta b { color: var(--text-2); }
+.rd-changed { color: var(--amber); }
+.rd-key { opacity: .65; }
+.rd-grid { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 10px; }
+.rd-grid label { font-size: 11px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
+.rd-grid .cell-input { background: #fff; border-color: var(--border); width: 100%; }
+.rd-actions { margin-top: 10px; }
+.rd-actions .btn { height: 28px; padding: 0 12px; }
+.edit-legend { font-size: 11px; color: var(--muted); display: inline-flex; align-items: center; gap: 5px; }
+.edit-legend i { width: 7px; height: 7px; border-radius: 50%; background: var(--amber); }
+.btn-row .spacer { flex: 1; }
+
+.admin-card details > summary {
+  cursor: pointer; font-size: 13.5px; font-weight: 700; color: var(--text);
+  list-style: none; display: flex; align-items: center; gap: 9px;
+}
+.admin-card details > summary::-webkit-details-marker { display: none; }
+.admin-card details > summary::before { content: '\203A'; color: var(--accent); font-size: 17px; display: inline-block; transition: transform .15s; }
+.admin-card details[open] > summary::before { transform: rotate(90deg); }
+.sum-note { font-size: 11px; font-weight: 400; color: var(--muted); }
+.cred-check { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); cursor: pointer; }
+.cred-check input { accent-color: var(--accent); width: 15px; height: 15px; }
+
+@media (max-width: 760px) {
+  .pubbar { top: 0; }
+  .tb-right { width: 100%; margin-left: 0; }
+  .tb-right .btn { flex: 1; }
+  .rd-grid { grid-template-columns: 1fr; }
+  .rec-detail { padding-left: 16px; }
+}
+
+/* product selector needs room for the full label */
+.edit-scroll th:nth-child(3), .edit-scroll td:nth-child(3) { min-width: 116px; }
+.cell-select[data-field=productId] { min-width: 108px; }
+.cell-select[data-field=retention] { min-width: 86px; }

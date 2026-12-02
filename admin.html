@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="zh-CN" data-build="abec68d2">
+<html lang="zh-CN" data-build="0e479915">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
-  <title>数据更新后台 · Hy4 Reddit Dashboard</title>
+  <title>数据工作台 · Hy4 Reddit Dashboard</title>
   <script>
   /* See index.html: reload once if a stale cached copy is behind the deployed build. */
   (function () {
@@ -28,78 +28,66 @@
     setInterval(check, 60000);
   })();
   </script>
-  <link rel="stylesheet" href="assets/style.css?v=b14a889fa2">
+  <link rel="stylesheet" href="assets/style.css?v=d94cf693c8">
   <script src="vendor/xlsx.full.min.js?v=c9506197ca"></script>
   <script src="assets/pipeline.js?v=eb0ed29e96"></script>
-  <script src="assets/admin.js?v=7a39742f5a" defer></script>
+  <script src="assets/admin.js?v=1822424555" defer></script>
 </head>
 <body>
 <div class="admin-wrap">
 
   <div class="admin-head">
     <div class="brand-mark">Hy</div>
-    <h1>数据更新后台</h1>
+    <h1>数据工作台</h1>
     <span style="margin-left:auto"><a class="btn-ghost" href="index.html">← 返回看板</a></span>
   </div>
-  <p class="admin-lead">整批更新：上传新版 Excel → 自动解析。个别数字写错：直接在「逐条校正」里点单元格改。改完发布，看板自动同步，无需改动代码。</p>
 
-  <!-- STEP 1 -->
-  <div class="admin-card">
-    <h2><span class="step-num">1</span> 验证访问密码</h2>
-    <p class="desc">后台需要先用现有密码解开当前数据文件，才能保留原有口径并安全发布。</p>
-    <div class="row-2">
+  <!-- sticky publish bar -->
+  <div class="pubbar" id="topbar" hidden>
+    <div class="tb-left">
+      <span class="tb-dot" id="tbDot"></span>
+      <div><b id="dirtyLabel">无未发布改动</b><span class="tb-sub" id="tbSub">数据与线上一致</span></div>
+    </div>
+    <div class="tb-right">
+      <button id="discardBtn" class="btn">放弃改动</button>
+      <button id="downloadBtn" class="btn">下载 data.enc</button>
+      <button id="publishBtn" class="btn solid">发布更新</button>
+    </div>
+  </div>
+
+  <!-- STEP 1 : unlock -->
+  <div class="admin-card" id="step1">
+    <h2>验证访问密码</h2>
+    <div class="row-2 unlock-row">
       <div class="field">
         <label>当前访问密码</label>
-        <input id="adminPw" type="password" placeholder="输入看板访问密码" autocomplete="current-password">
+        <input id="adminPw" type="password" placeholder="与看板相同" autocomplete="current-password">
       </div>
       <div class="field">
         <label>&nbsp;</label>
-        <button id="unlockAdmin" class="btn solid" style="height:37px">验证并载入当前数据</button>
+        <button id="unlockAdmin" class="btn solid" style="height:37px">进入工作台</button>
       </div>
     </div>
-    <div id="unlockMsg" class="msg info">未解锁</div>
+    <div id="unlockMsg" class="msg info">从看板跳转时会自动沿用登录状态</div>
   </div>
 
-  <!-- STEP 2 -->
+  <!-- draft restore -->
+  <div class="restore-bar" id="restoreBar" hidden>
+    <span id="restoreText">发现上次未发布的草稿</span>
+    <span style="margin-left:auto"></span>
+    <button id="restoreYes" class="btn solid">恢复草稿</button>
+    <button id="restoreNo" class="btn">丢弃</button>
+  </div>
+
+  <!-- STEP 2 : import -->
   <div class="admin-card" id="step2" hidden>
-    <h2><span class="step-num">2</span> 载入新数据</h2>
-    <p class="desc">推荐：直接上传更新后的数据模板 Excel，系统会自动识别 Posts / Comments 区块、KPI 目标与删帖补发清单。</p>
+    <h2>数据导入 <span class="h2-sub" id="sourceLabel"></span></h2>
     <label class="upload" id="dropZone">
-      <div class="big">点击选择或拖拽 .xlsx 文件到这里</div>
-      <div class="small">支持《【dashboard数据模版】腾讯Hy4-Reddit平台内容发布.xlsx》及其后续更新版本 · 文件只在本地浏览器解析，不会上传</div>
+      <div class="big">点击选择或拖拽新版 .xlsx 到这里</div>
+      <div class="small">本地解析 · 沿用现有目标配置与手工校正</div>
       <input id="fileInput" type="file" accept=".xlsx,.xlsm,.xls">
     </label>
-    <div class="btn-row">
-      <button id="keepDataBtn" class="btn">沿用当前数据（仅改密码 / KPI）</button>
-      <button id="loadJsonBtn" class="btn">载入当前 JSON 到编辑框</button>
-      <button id="applyJsonBtn" class="btn">应用编辑框 JSON</button>
-    </div>
-
-    <details class="advanced">
-      <summary>高级：直接编辑完整数据 JSON（一般不需要）</summary>
-      <div class="field">
-        <label>数据 JSON <span class="tip">（批量改字段 / 调整 KPI 拆解时使用；改完点「应用编辑框 JSON」）</span></label>
-        <textarea id="jsonEditor" spellcheck="false" placeholder="点击「载入当前 JSON 到编辑框」查看完整数据结构"></textarea>
-      </div>
-    </details>
-
-    <div class="row-2" style="margin-top:12px">
-      <div class="field"><label>发帖总目标（篇）· 全项目 · 按留存 7 天考核</label><input id="kpiPosts" type="number" min="0"></div>
-      <div class="field"><label>评论总目标（条）· 全项目 · 按留存 7 天考核</label><input id="kpiComments" type="number" min="0"></div>
-    </div>
-    <div class="row-2">
-      <div class="field"><label>共用曝光目标下限（万）· 仅留存 7 天 Post</label><input id="kpiImpMin" type="number" min="0" step="1"></div>
-      <div class="field"><label>共用曝光目标上限（万）· 仅留存 7 天 Post</label><input id="kpiImpMax" type="number" min="0" step="1"></div>
-    </div>
-
-    <div class="sub-target-head">分产品小项目标 <span>留空 = 不单独设目标</span></div>
-    <p class="desc" style="margin:0 0 8px">最右列控制<b>看板上哪些产品有独立进度块</b>；未勾选的历史分组数据仍保留，可在发布明细里查。</p>
-    <table class="sub-table">
-      <thead><tr><th class="left">产品 / 活动</th><th>发帖小项目标（篇）</th><th>评论小项目标（条）</th><th>单独进度卡</th></tr></thead>
-      <tbody id="subTargetBody"></tbody>
-    </table>
-    <div id="subTargetNote" class="sub-note"></div>
-    <div class="btn-row"><button id="applyKpiBtn" class="btn">应用总目标 / 曝光目标 / 小项目标</button></div>
+    <div id="diffBox" class="diff-box" hidden></div>
     <div id="dataMsg" class="msg info"></div>
 
     <div class="stat-strip" id="statStrip">
@@ -113,12 +101,11 @@
     <div id="kpiAchieveNote" class="sub-note" style="margin-top:10px"></div>
   </div>
 
-  <!-- STEP 3 : inline correction -->
+  <!-- STEP 3 : correction -->
   <div class="admin-card" id="stepCorrect" hidden>
-    <h2><span class="step-num">3</span> 逐条校正数据 <span style="font-size:11px;color:var(--muted);font-weight:400">（可选 · 个别记录写错时用）</span></h2>
-    <p class="desc">直接点表格里的单元格修改，改完立刻联动上方预览数字。校正过的行会标黄；下次上传新 Excel 时这些修正会自动回填，不会被覆盖。</p>
+    <h2>逐条校准 <span class="h2-sub">点单元格直接改</span></h2>
     <div class="edit-tabs">
-      <button class="edit-tab active" data-etype="">全部记录</button>
+      <button class="edit-tab active" data-etype="">全部</button>
       <button class="edit-tab" data-etype="post">📝 发帖 Posts</button>
       <button class="edit-tab" data-etype="comment">💬 评论 Comments</button>
     </div>
@@ -126,19 +113,34 @@
       <select id="eProduct"><option value="">全部产品 / 活动</option></select>
       <input type="hidden" id="eType" value="">
       <select id="eRet"><option value="">全部留存状态</option><option value="retained">已留存7天</option><option value="pending">未满7天</option><option value="deleted">已被删</option></select>
+      <select id="eStatus"><option value="">全部进度</option><option value="published">已发布</option><option value="in_review">已审核</option><option value="draft">草稿</option></select>
       <select id="eOnly"><option value="">全部记录</option><option value="edited">仅看已校正</option></select>
-      <input id="eSearch" type="search" placeholder="搜索标题 / 版块…">
+      <input id="eSearch" type="search" placeholder="搜索标题 / 版块 / 记录号 / 链接…">
       <span class="count" id="eCount"></span>
     </div>
+
+    <div class="bulk-bar" id="bulkBar" hidden>
+      <b id="bulkCount">已选 0 条</b>
+      <span class="bulk-sep"></span>
+      <label>留存状态 <select id="bRet"><option value="">不改</option><option value="retained">已留存7天</option><option value="pending">未满7天</option><option value="deleted">已被删</option></select></label>
+      <label>产品 / 活动 <select id="bProduct"><option value="">不改</option></select></label>
+      <label>进度 <select id="bStatus"><option value="">不改</option><option value="published">已发布</option><option value="in_review">已审核</option><option value="draft">草稿</option></select></label>
+      <button id="bApply" class="btn solid">应用</button>
+      <button id="bCancel" class="btn">取消选择</button>
+    </div>
+
     <div class="edit-scroll">
       <table>
         <thead>
           <tr>
-            <th class="left">状态</th><th class="left">发布日期</th><th class="left">产品 / 活动</th><th class="left">形式</th>
+            <th class="c-check"><input type="checkbox" id="eAll" title="全选当前筛选结果"></th>
+            <th class="left">发布日期</th><th class="left">产品 / 活动</th>
             <th class="left">标题 / 内容摘要</th><th class="left">Subreddit</th>
             <th class="left">进度</th><th class="left">留存状态</th>
-            <th class="left">曝光</th><th class="left">Upvotes</th><th class="left">评论数</th>
-            <th class="left">内容链接</th><th class="left">原帖链接</th><th class="left">操作</th>
+            <th class="right" title="留空 = 未采集，不要填 0">曝光</th>
+            <th class="right" title="留空 = 未采集，不要填 0">Upvotes</th>
+            <th class="right" title="留空 = 未采集，不要填 0">评论数</th>
+            <th class="c-act"></th>
           </tr>
         </thead>
         <tbody id="editBody"></tbody>
@@ -146,49 +148,59 @@
     </div>
     <div class="btn-row">
       <button id="eAddBtn" class="btn">＋ 新增一条记录</button>
-      <button id="eMoreBtn" class="btn">加载更多</button>
+      <button id="eMoreBtn" class="btn" hidden>加载更多</button>
       <button id="eClearBtn" class="btn">清除校正记录</button>
+      <span class="spacer"></span>
+      <span class="edit-legend"><i></i> 已校正</span>
     </div>
     <div id="editMsg" class="msg info"></div>
-    <p class="correction-note">
-      空值输入 <b>留空</b> 代表「未采集」，不要填 0；曝光只有发帖有，评论行留空即可。<br>
-      改错了直接再改回来即可；删除记录请谨慎，发布后才会生效。
-    </p>
   </div>
 
-  <!-- STEP 4 -->
+  <!-- settings -->
+  <div class="admin-card" id="stepGoals" hidden>
+    <details id="goalsDetails">
+      <summary>目标设置 <span class="sum-note">总目标 · 共用曝光目标 · 分产品小项目标</span></summary>
+      <div class="row-2" style="margin-top:14px">
+        <div class="field"><label>发帖总目标（篇）</label><input id="kpiPosts" type="number" min="0"></div>
+        <div class="field"><label>评论总目标（条）</label><input id="kpiComments" type="number" min="0"></div>
+      </div>
+      <div class="row-2">
+        <div class="field"><label>共用曝光目标下限（万）</label><input id="kpiImpMin" type="number" min="0" step="1"></div>
+        <div class="field"><label>共用曝光目标上限（万）</label><input id="kpiImpMax" type="number" min="0" step="1"></div>
+      </div>
+      <div class="sub-target-head">分产品小项目标 <span>留空 = 不单独设目标</span></div>
+      <table class="sub-table">
+        <thead><tr><th class="left">产品 / 活动</th><th>发帖小项目标（篇）</th><th>评论小项目标（条）</th><th>独立进度卡</th></tr></thead>
+        <tbody id="subTargetBody"></tbody>
+      </table>
+      <div id="subTargetNote" class="sub-note"></div>
+    </details>
+  </div>
+
   <div class="admin-card" id="step3" hidden>
-    <h2><span class="step-num">4</span> 加密与发布</h2>
-    <p class="desc">发布后 GitHub Pages 会在约 30–60 秒内重新构建；看板打开 / 刷新 / 每 2 分钟自动同步最新数据。</p>
-
-    <div class="field">
-      <label>设置新访问密码 <span class="tip">（留空 = 保持当前密码不变；填写后所有访客需使用新密码）</span></label>
-      <input id="newPw" type="password" placeholder="留空则不修改密码" autocomplete="new-password">
-    </div>
-
-    <div class="warn-box">
-      <b>关于访问令牌：</b>令牌只在此页面内存中使用、不会保存、不会写入仓库。请优先使用仅授权本仓库、仅含 <b>Contents: read &amp; write</b> 权限的 fine-grained token；发布完成后可在 GitHub 设置中撤销。若不愿在此输入令牌，可下载 <code>data.enc</code> 后在 GitHub 网页端手动替换同名文件。
-    </div>
-
-    <div class="row-2" style="margin-top:16px">
-      <div class="field"><label>GitHub 用户名</label><input id="ghOwner" value="kkeeor-bot"></div>
-      <div class="field"><label>仓库名</label><input id="ghRepo" value="hy4-reddit-dashboard"></div>
-    </div>
-    <div class="row-2">
-      <div class="field"><label>分支</label><input id="ghBranch" value="main"></div>
-      <div class="field"><label>Personal Access Token</label><input id="ghToken" type="password" placeholder="ghp_… 或 github_pat_…" autocomplete="off"></div>
-    </div>
-    <div class="btn-row">
-      <button id="publishBtn" class="btn solid">加密并发布到 GitHub</button>
-      <button id="downloadBtn" class="btn">仅下载 data.enc</button>
-    </div>
-    <div id="pubMsg" class="msg info"></div>
+    <details id="pubDetails">
+      <summary>发布设置 <span class="sum-note" id="credLabel">GitHub · 访问密码</span></summary>
+      <div class="field" style="margin-top:14px">
+        <label>设置新访问密码 <span class="tip">（留空 = 保持不变）</span></label>
+        <input id="newPw" type="password" placeholder="留空则不修改密码" autocomplete="new-password">
+      </div>
+      <div class="row-2">
+        <div class="field"><label>GitHub 用户名</label><input id="ghOwner" value="kkeeor-bot"></div>
+        <div class="field"><label>仓库名</label><input id="ghRepo" value="hy4-reddit-dashboard"></div>
+      </div>
+      <div class="row-2">
+        <div class="field"><label>分支</label><input id="ghBranch" value="main"></div>
+        <div class="field"><label>Personal Access Token</label><input id="ghToken" type="password" placeholder="ghp_… 或 github_pat_…" autocomplete="off"></div>
+      </div>
+      <div class="btn-row">
+        <label class="cred-check"><input type="checkbox" id="rememberCred" checked><span>在此浏览器记住以上配置</span></label>
+        <button id="forgetCred" class="btn">清除已保存</button>
+        <button id="lockBtn" class="btn">退出登录</button>
+      </div>
+      <div id="pubMsg" class="msg info"></div>
+    </details>
   </div>
 
-  <div class="foot" style="margin-top:20px">
-    <b>两种更正方式：</b>① 整批数据变化 → 改 Excel 后在第 2 步重新上传；② 个别数字 / 状态写错 → 在第 3 步逐条校正表格里直接改。两者可叠加，逐条校正会自动回填到新版 Excel 解析结果上。<br>
-    <b>注意：</b>Excel 中「Posts」「Comments」两个区块的标题行请保留；空值留空代表「未采集」，不要填 0；所有改动都要点第 4 步「发布」才会上线。
-  </div>
 </div>
 
 <div id="toast" class="toast"></div>

@@ -1,10 +1,22 @@
-/* HY4 Reddit Dashboard - data update console */
+/* HY4 Reddit Dashboard - data workbench
+ *
+ * One-page console: unlock (or reuse the dashboard session) -> import / correct
+ * -> publish from the sticky bar. Every un-published edit is encrypted with the
+ * dataset key and kept as a local draft, so a closed tab never loses work.
+ */
 (function () {
   'use strict';
   var P = window.HY4Pipeline;
+  var SESSION_KEY = 'hy4_dash_key';      /* shared with index.html */
+  var SESSION_SALT = 'hy4_dash_salt';
+  var LS_DRAFT = 'hy4_admin_draft_v1';
+  var LS_CRED = 'hy4_admin_cred_v1';
+
   var state = {
     unlocked: false, ds: null, keyBytes: null, saltBytes: null, blob: '',
-    kpiDirty: false, keyById: {}, editLimit: 20
+    baseline: '', keyById: {}, originals: {},
+    selected: {}, expanded: {}, editLimit: 9999,
+    draftPending: null, saveTimer: null, credTimer: null
   };
   var $ = function (id) { return document.getElementById(id); };
   function esc(s) {
@@ -12,18 +24,25 @@
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
-  function msg(id, text, cls) { var e = $(id); e.textContent = text; e.className = 'msg ' + (cls || 'info'); }
+  function msg(id, text, cls) { var e = $(id); if (!e) return; e.textContent = text; e.className = 'msg ' + (cls || 'info'); }
   function toast(t) {
     var e = $('toast'); e.textContent = t; e.classList.add('show');
     clearTimeout(e._t); e._t = setTimeout(function () { e.classList.remove('show'); }, 2800);
   }
   function fmt(n) { return (n === null || n === undefined || !isFinite(n)) ? '—' : Number(n).toLocaleString('en-US'); }
+  /* Key order must not count as an edit: KPI inputs rebuild byProduct objects
+   * in a different property order than the original dataset. */
+  function stableStringify(v) {
+    if (Array.isArray(v)) return '[' + v.map(stableStringify).join(',') + ']';
+    if (v && typeof v === 'object') {
+      return '{' + Object.keys(v).sort().map(function (k) {
+        return JSON.stringify(k) + ':' + stableStringify(v[k]);
+      }).join(',') + '}';
+    }
+    return JSON.stringify(v === undefined ? null : v);
+  }
 
-  /* ---------- manual correction layer ----------
-   * Corrections are stored in meta.corrections and re-applied whenever a new
-   * Excel file is parsed, so a fixed cell is never silently overwritten.
-   * key = contentType + normalized original title (stable across re-parsing).
-   */
+  /* ---------- manual correction layer ---------- */
   var PRODUCT_OPTS = [
     ['hy4_ga', 'Hy4 正式版'], ['hy4_flash', 'Hy4 Flash'], ['workbuddy', 'WorkBuddy'],
     ['ama', 'AMA'], ['ama_preheat', 'AMA 预热'], ['other', '其他']
@@ -35,6 +54,11 @@
     retention: '留存状态', publishDate: '发布日期', impressions: '曝光',
     upvotes: 'Upvotes', commentsReceived: '评论数', contentUrl: '内容链接', parentUrl: '原帖链接'
   };
+  var DIFF_FIELDS = [
+    ['status', '进度'], ['retention', '留存'], ['impressions', '曝光'],
+    ['upvotes', 'Upvotes'], ['commentsReceived', '评论数'], ['title', '标题'],
+    ['subreddit', '版块'], ['productId', '产品'], ['publishDate', '日期']
+  ];
 
   function normKey(r) {
     var base = String(r.title || r.body || '').toLowerCase()
@@ -45,6 +69,12 @@
   function buildKeyIndex() {
     state.keyById = {};
     (state.ds.records || []).forEach(function (r) { state.keyById[r.id] = normKey(r); });
+  }
+  function snapshotRecords() {
+    state.originals = {};
+    (state.ds.records || []).forEach(function (r) {
+      state.originals[normKey(r)] = JSON.parse(JSON.stringify(r));
+    });
   }
   function corrections() {
     if (!state.ds.meta) state.ds.meta = {};
@@ -144,7 +174,7 @@
     return (await r.text()).trim();
   }
 
-  /* ---------- step 1 : unlock ---------- */
+  /* ---------- unlock / session ---------- */
   async function unlock() {
     var pw = $('adminPw').value;
     if (!pw) { msg('unlockMsg', '请输入当前访问密码', 'err'); return; }
@@ -153,36 +183,181 @@
     try {
       var blob = await fetchBlob();
       var res = await P.unlock(blob, pw);
-      state.blob = blob;
-      state.ds = res.data;
-      state.keyBytes = P.helpers.b64ToBytes(res.keyB64);
-      state.saltBytes = P.parseBlob(blob).salt;
-      state.unlocked = true;
-      $('step2').hidden = false; $('stepCorrect').hidden = false; $('step3').hidden = false;
-      msg('unlockMsg', '✓ 解锁成功，已载入 ' + state.ds.records.length + ' 条记录', 'ok');
-      initEditFilters();
-      buildKeyIndex();
-      fillKpiInputs();
-      preview();
-      renderEditTable();
+      sessionStorage.setItem(SESSION_KEY, res.keyB64);
+      sessionStorage.setItem(SESSION_SALT, res.saltB64);
+      await enterWorkspace(res.data, blob, P.helpers.b64ToBytes(res.keyB64), P.parseBlob(blob).salt, 'manual');
+      $('adminPw').value = '';
     } catch (e) {
       msg('unlockMsg', '✗ ' + (e.message || '解锁失败'), 'err');
     }
     $('unlockAdmin').disabled = false;
   }
 
+  async function trySessionUnlock(blob) {
+    var k = sessionStorage.getItem(SESSION_KEY), s = sessionStorage.getItem(SESSION_SALT);
+    if (!k || !s) return false;
+    try {
+      var salt = P.parseBlob(blob).salt;
+      if (P.helpers.bytesToB64(salt) !== s) return false;
+      var data = await P.decryptWithKeyBytes(blob, P.helpers.b64ToBytes(k));
+      await enterWorkspace(data, blob, P.helpers.b64ToBytes(k), salt, 'auto');
+      return true;
+    } catch (e) { return false; }
+  }
+
+  async function enterWorkspace(data, blob, keyBytes, salt, mode) {
+    state.blob = blob;
+    state.ds = data;
+    state.keyBytes = keyBytes;
+    state.saltBytes = salt;
+    state.unlocked = true;
+    state.selected = {}; state.expanded = {};
+    $('step1').hidden = true;
+    $('topbar').hidden = false;
+    $('step2').hidden = false;
+    $('stepCorrect').hidden = false;
+    $('stepGoals').hidden = false;
+    $('step3').hidden = false;
+    initEditFilters();
+    buildKeyIndex();
+    snapshotRecords();
+    fillKpiInputs();
+    renderSubTargets();
+    preview();
+    renderEditTable();
+    /* Baseline is captured AFTER all render helpers run: some of them lazily
+     * normalise meta.corrections, which must not look like a user edit. */
+    state.baseline = stableStringify(state.ds);
+    updateDirty();
+    updateSourceLabel();
+    msg('unlockMsg', mode === 'auto'
+      ? '✓ 已沿用看板登录状态，载入 ' + data.records.length + ' 条记录'
+      : '✓ 解锁成功，已载入 ' + data.records.length + ' 条记录', 'ok');
+    loadCred();
+    checkDraft();
+  }
+
+  function updateSourceLabel() {
+    var m = state.ds.meta || {};
+    var d = (m.data_as_of || (m.generated_at || '').slice(0, 10) || '—');
+    $('sourceLabel').textContent = '当前 ' + d + ' · ' + state.ds.records.length + ' 条';
+  }
+
+  /* ---------- encrypted draft ---------- */
+  function isDirty() { return state.unlocked && stableStringify(state.ds) !== state.baseline; }
+  function updateDirty() {
+    var d = isDirty();
+    $('dirtyLabel').textContent = d ? '有未发布改动' : '无未发布改动';
+    $('tbDot').classList.toggle('dirty', d);
+    $('tbSub').textContent = d ? '改动仅保存在本机，发布后同步到看板' : '数据与线上一致';
+    $('discardBtn').disabled = !d;
+  }
+  function afterChange() { updateDirty(); scheduleSave(); }
+  function scheduleSave() {
+    clearTimeout(state.saveTimer);
+    state.saveTimer = setTimeout(saveDraft, 700);
+  }
+  async function saveDraft() {
+    if (!state.unlocked || !state.keyBytes || !state.saltBytes) return;
+    if (!isDirty()) { localStorage.removeItem(LS_DRAFT); return; }
+    try {
+      var text = await P.encryptWithKeyBytes({ ds: state.ds, savedAt: Date.now() }, state.keyBytes, state.saltBytes);
+      localStorage.setItem(LS_DRAFT, text);
+      $('tbSub').textContent = '草稿已自动保存到本机';
+    } catch (e) { /* storage full / unavailable: keep working in memory */ }
+  }
+  async function checkDraft() {
+    var text = localStorage.getItem(LS_DRAFT);
+    if (!text) return;
+    try {
+      var d = await P.decryptWithKeyBytes(text, state.keyBytes);
+      if (!d || !d.ds || !Array.isArray(d.ds.records)) throw new Error('bad draft');
+      if (stableStringify(d.ds) === state.baseline) { localStorage.removeItem(LS_DRAFT); return; }
+      state.draftPending = d;
+      $('restoreText').textContent = '发现 ' + new Date(d.savedAt).toLocaleString('zh-CN') +
+        ' 的未发布草稿（' + d.ds.records.length + ' 条记录）';
+      $('restoreBar').hidden = false;
+    } catch (e) { localStorage.removeItem(LS_DRAFT); }
+  }
+  function restoreDraft() {
+    var d = state.draftPending; if (!d) return;
+    state.ds = d.ds;
+    state.draftPending = null;
+    $('restoreBar').hidden = true;
+    buildKeyIndex(); fillKpiInputs(); renderSubTargets();
+    preview(); renderEditTable(); updateDirty(); updateSourceLabel();
+    toast('草稿已恢复');
+    msg('editMsg', '✓ 已恢复上次未发布的草稿，确认无误后点顶部「发布更新」。', 'ok');
+  }
+  function discardDraft() {
+    localStorage.removeItem(LS_DRAFT);
+    state.draftPending = null;
+    $('restoreBar').hidden = true;
+    toast('草稿已丢弃');
+  }
+  function discardChanges() {
+    if (!isDirty()) return;
+    if (!window.confirm('放弃所有未发布改动，恢复到线上版本？')) return;
+    state.ds = JSON.parse(state.baseline);
+    localStorage.removeItem(LS_DRAFT);
+    state.selected = {}; state.expanded = {};
+    buildKeyIndex(); snapshotRecords(); fillKpiInputs(); renderSubTargets();
+    preview(); renderEditTable(); updateDirty(); updateSourceLabel();
+    msg('editMsg', '已恢复到线上版本，未发布的改动已清除。', 'info');
+    toast('已放弃改动');
+  }
+
+  /* ---------- encrypted github credentials ---------- */
+  function readCred() {
+    return {
+      owner: $('ghOwner').value.trim(), repo: $('ghRepo').value.trim(),
+      branch: $('ghBranch').value.trim() || 'main', token: $('ghToken').value.trim()
+    };
+  }
+  function updateCredLabel() {
+    var saved = !!localStorage.getItem(LS_CRED);
+    $('credLabel').textContent = saved ? 'GitHub 配置已记住 · 访问密码' : 'GitHub · 访问密码';
+  }
+  async function saveCred() {
+    if (!$('rememberCred').checked || !state.keyBytes || !state.saltBytes) {
+      localStorage.removeItem(LS_CRED); updateCredLabel(); return;
+    }
+    var c = readCred();
+    if (!c.token) return;
+    try {
+      var text = await P.encryptWithKeyBytes(c, state.keyBytes, state.saltBytes);
+      localStorage.setItem(LS_CRED, text);
+      updateCredLabel();
+    } catch (e) { /* ignore */ }
+  }
+  async function loadCred() {
+    var text = localStorage.getItem(LS_CRED);
+    if (!text) { updateCredLabel(); return; }
+    try {
+      var c = await P.decryptWithKeyBytes(text, state.keyBytes);
+      $('ghOwner').value = c.owner || 'kkeeor-bot';
+      $('ghRepo').value = c.repo || 'hy4-reddit-dashboard';
+      $('ghBranch').value = c.branch || 'main';
+      $('ghToken').value = c.token || '';
+      $('rememberCred').checked = true;
+      updateCredLabel();
+    } catch (e) { localStorage.removeItem(LS_CRED); updateCredLabel(); }
+  }
+  function forgetCred() {
+    localStorage.removeItem(LS_CRED);
+    $('ghToken').value = '';
+    updateCredLabel();
+    toast('已清除保存的配置');
+  }
+
+  /* ---------- KPI inputs (live, no apply button) ---------- */
   function fillKpiInputs() {
     var k = state.ds.kpi && state.ds.kpi.total || {};
     $('kpiPosts').value = k.posts === null || k.posts === undefined ? '' : k.posts;
     $('kpiComments').value = k.comments === null || k.comments === undefined ? '' : k.comments;
     $('kpiImpMin').value = k.impressions_min ? k.impressions_min / 10000 : '';
     $('kpiImpMax').value = k.impressions_max ? k.impressions_max / 10000 : '';
-    renderSubTargets();
-    state.kpiDirty = false;
   }
-
-  /* Flexible per-product sub-targets. They are only an internal allocation:
-   * they may be changed freely and need not add up to the fixed overall target. */
   function currentFeatured() {
     var f = state.ds && state.ds.kpi && state.ds.kpi.featured;
     return Array.isArray(f) ? f.slice() : P.FEATURED_PRODUCTS.slice();
@@ -197,10 +372,8 @@
     return out;
   }
   function renderSubTargets() {
-    var map = {}, labels = {};
-    ((state.ds && state.ds.kpi && state.ds.kpi.byProduct) || []).forEach(function (k) {
-      map[k.productId] = k; labels[k.productId] = k.label;
-    });
+    var map = {};
+    ((state.ds && state.ds.kpi && state.ds.kpi.byProduct) || []).forEach(function (k) { map[k.productId] = k; });
     var featured = currentFeatured();
     $('subTargetBody').innerHTML = P.PRODUCTS.map(function (p) {
       var k = map[p.id] || {};
@@ -218,7 +391,6 @@
     }).join('');
     updateSubNote();
   }
-
   function updateSubNote() {
     var ps = 0, cs = 0;
     Array.prototype.forEach.call(document.querySelectorAll('.sub-input'), function (i) {
@@ -233,15 +405,12 @@
     }
     var diffs = [diffText(dp, '发帖'), diffText(dc, '评论')].filter(Boolean);
     var nChecked = document.querySelectorAll('.featured-input:checked').length;
-    $('subTargetNote').innerHTML = '小项合计：发帖 <b>' + fmt(ps) + '</b> 篇 / 评论 <b>' + fmt(cs) + '</b> 条' +
-      ' · 全项目总目标：发帖 <b>' + fmt(tp) + '</b> / 评论 <b>' + fmt(tc) + '</b>' +
-      (diffs.length ? ' · <b>差额</b> ' + diffs.join(' / ') : ' · 当前小项与总目标一致') +
-      ' · 单独进度卡 <b>' + nChecked + '</b> 个产品（未勾选的不单独出块，数据不删除）';
+    $('subTargetNote').innerHTML = '小项合计：发帖 <b>' + fmt(ps) + '</b> / 评论 <b>' + fmt(cs) + '</b>' +
+      ' · 总目标：发帖 <b>' + fmt(tp) + '</b> / 评论 <b>' + fmt(tc) + '</b>' +
+      (diffs.length ? ' · <b>差额</b> ' + diffs.join(' / ') : ' · 一致') +
+      ' · 独立进度卡 <b>' + nChecked + '</b> 个';
   }
-
-  /* ---------- step 2 : load data ---------- */
   function applyKpiFromInputs(ds) {
-    if (!state.kpiDirty) return ds;
     if (!ds.kpi) ds.kpi = { total: {}, byProduct: [], monthlyComments: [] };
     if (!ds.kpi.total) ds.kpi.total = {};
     var t = ds.kpi.total;
@@ -254,6 +423,9 @@
 
     var inputs = document.querySelectorAll('.sub-input');
     if (inputs.length) {
+      /* Preserve the original labels ("hy4", "work buddy", ...) - rewriting
+       * them to the display names would look like an edit on every keystroke. */
+      var oldBy = (ds.kpi && Array.isArray(ds.kpi.byProduct)) ? ds.kpi.byProduct : [];
       var byP = [], seen = {};
       Array.prototype.forEach.call(inputs, function (i) {
         var pid = i.getAttribute('data-pid');
@@ -265,7 +437,8 @@
         var cv = (ci && ci.value !== '' && isFinite(Number(ci.value))) ? Number(ci.value) : null;
         if (pv === null && cv === null) return;
         var prod = P.PRODUCTS.filter(function (x) { return x.id === pid; })[0] || { name: pid };
-        byP.push({ productId: pid, label: prod.name, posts: pv, comments: cv });
+        var old = oldBy.filter(function (x) { return x.productId === pid; })[0];
+        byP.push({ productId: pid, label: (old && old.label) || prod.name, posts: pv, comments: cv });
       });
       ds.kpi.byProduct = byP;
     }
@@ -273,9 +446,16 @@
     if (featured) ds.kpi.featured = featured;
     return ds;
   }
+  function onKpiInput() {
+    if (!state.unlocked) return;
+    applyKpiFromInputs(state.ds);
+    updateSubNote();
+    preview();
+    afterChange();
+  }
 
+  /* ---------- import with diff ---------- */
   function setDataset(ds, note) {
-    /* checkbox state and KPI inputs survive a fresh Excel upload */
     var featured = collectFeatured() || currentFeatured();
     applyKpiFromInputs(ds);
     if (!ds.kpi) ds.kpi = { total: {}, byProduct: [], monthlyComments: [] };
@@ -286,9 +466,55 @@
     state.ds = ds;
     fillKpiInputs();
     buildKeyIndex();
+    snapshotRecords();
+    renderSubTargets();
     preview();
     renderEditTable();
+    updateSourceLabel();
+    afterChange();
     msg('dataMsg', '✓ ' + note, 'ok');
+  }
+
+  function diffRecords(oldRecs, newRecs) {
+    var om = {}, nm = {};
+    oldRecs.forEach(function (r) { om[normKey(r)] = r; });
+    newRecs.forEach(function (r) { nm[normKey(r)] = r; });
+    var added = [], removed = [], changed = [];
+    Object.keys(nm).forEach(function (k) { if (!om[k]) added.push(nm[k]); });
+    Object.keys(om).forEach(function (k) { if (!nm[k]) removed.push(om[k]); });
+    Object.keys(nm).forEach(function (k) {
+      if (!om[k]) return;
+      var diffs = [];
+      DIFF_FIELDS.forEach(function (f) {
+        var a = readField(om[k], f[0]), b = readField(nm[k], f[0]);
+        if (String(a === null || a === undefined ? '' : a) !== String(b === null || b === undefined ? '' : b)) {
+          diffs.push({ label: f[1], from: a, to: b });
+        }
+      });
+      if (diffs.length) changed.push({ rec: nm[k], diffs: diffs });
+    });
+    return { added: added, removed: removed, changed: changed };
+  }
+  function shortRec(r) {
+    return '[' + (r.id || '—') + '] ' + String(r.title || r.body || '(无标题)').slice(0, 30);
+  }
+  function renderDiff(d, keptCorr, keptFeatured) {
+    var lines = [];
+    d.added.slice(0, 6).forEach(function (r) { lines.push('<div class="diff-add">＋ 新增 ' + esc(shortRec(r)) + '</div>'); });
+    d.removed.slice(0, 6).forEach(function (r) { lines.push('<div class="diff-del">－ 移除 ' + esc(shortRec(r)) + '</div>'); });
+    d.changed.slice(0, 8).forEach(function (c) {
+      lines.push('<div class="diff-chg">~ ' + esc(shortRec(c.rec)) + ' · ' +
+        c.diffs.map(function (x) { return esc(x.label) + ' ' + esc(x.from === '' || x.from === null ? '空' : x.from) + ' → ' + esc(x.to === '' || x.to === null ? '空' : x.to); }).join('，') + '</div>');
+    });
+    var more = (d.added.length + d.removed.length + d.changed.length) - lines.length;
+    if (more > 0) lines.push('<div class="dim">…另有 ' + more + ' 处变化</div>');
+    $('diffBox').innerHTML =
+      '<div class="diff-head">与上一版相比：新增 <b>' + d.added.length + '</b> 条 · 移除 <b>' + d.removed.length +
+      '</b> 条 · <b>' + d.changed.length + '</b> 条字段变化</div>' +
+      '<div class="diff-sub">配置沿用：' + (keptCorr ? keptCorr + ' 条手工校正 · ' : '') +
+      '总目标 / 小项目标 · ' + keptFeatured + ' 个独立进度卡</div>' +
+      (lines.length ? '<details><summary>查看变化明细</summary><div class="diff-list">' + lines.join('') + '</div></details>' : '');
+    $('diffBox').hidden = false;
   }
 
   async function handleFile(file) {
@@ -299,50 +525,18 @@
       var wb = XLSX.read(buf, { type: 'array', cellDates: false });
       var ds = P.parseWorkbook(wb, { sourceName: file.name });
       if (!ds.records.length) throw new Error('未识别到任何发布记录，请检查模板结构');
-      var oldCorr = (state.ds && state.ds.meta && state.ds.meta.corrections) || [];
+      var oldRecs = JSON.parse(JSON.stringify(state.ds.records));
+      var oldCorr = (state.ds.meta && state.ds.meta.corrections) || [];
       var nBack = reapplyCorrections(ds, oldCorr);
+      var d = diffRecords(oldRecs, ds.records);
       setDataset(ds, '解析完成：' + ds.records.length + ' 条记录（发帖 ' +
         ds.records.filter(function (r) { return r.contentType === 'post'; }).length + ' / 评论 ' +
         ds.records.filter(function (r) { return r.contentType === 'comment'; }).length + '），删帖追踪 ' +
-        ds.deletedTracker.length + ' 条' +
-        (nBack ? '，已自动回填 ' + nBack + ' 条先前的手工校正' : '') + '。请核对下方预览数字。');
+        ds.deletedTracker.length + ' 条' + (nBack ? '，已回填 ' + nBack + ' 条手工校正' : '') + '。');
+      renderDiff(d, oldCorr.length, (collectFeatured() || currentFeatured()).length);
     } catch (e) {
       msg('dataMsg', '✗ 解析失败：' + (e.message || e), 'err');
     }
-  }
-
-  function loadJson() {
-    $('jsonEditor').value = JSON.stringify(state.ds, null, 2);
-    msg('dataMsg', '已载入当前数据 JSON，可直接编辑后点击「应用编辑框 JSON」', 'info');
-  }
-
-  function applyJson() {
-    try {
-      var ds = JSON.parse($('jsonEditor').value);
-      if (!ds || !Array.isArray(ds.records)) throw new Error('缺少 records 数组');
-      if (!ds.meta) ds.meta = {};
-      if (!ds.kpi) ds.kpi = { total: {}, byProduct: [], monthlyComments: [] };
-      if (!ds.kpi.total) ds.kpi.total = {};
-      if (!ds.deletedTracker) ds.deletedTracker = [];
-      setDataset(ds, '已应用编辑框中的 JSON，共 ' + ds.records.length + ' 条记录');
-    } catch (e) {
-      msg('dataMsg', '✗ JSON 有误：' + (e.message || e), 'err');
-    }
-  }
-
-  function applyKpi() {
-    state.kpiDirty = true;
-    var ds = JSON.parse(JSON.stringify(state.ds));
-    applyKpiFromInputs(ds);
-    state.ds = ds;
-    preview();
-    renderEditTable();
-    updateSubNote();
-    msg('dataMsg', '✓ 总目标、共用曝光目标、分产品小项目标与单独进度卡设置已更新（发布后生效）', 'ok');
-  }
-
-  function keepData() {
-    setDataset(JSON.parse(JSON.stringify(state.ds)), '沿用当前数据，可继续修改密码或 KPI');
   }
 
   function preview() {
@@ -361,21 +555,29 @@
       '（' + p(t.commentAchievement) + '）</b>。';
   }
 
-  /* ---------- inline record editor ---------- */
+  /* ---------- record editor ---------- */
   function initEditFilters() {
     $('eProduct').innerHTML = '<option value="">全部产品 / 活动</option>' +
+      PRODUCT_OPTS.map(function (o) { return '<option value="' + o[0] + '">' + esc(o[1]) + '</option>'; }).join('');
+    $('bProduct').innerHTML = '<option value="">不改</option>' +
       PRODUCT_OPTS.map(function (o) { return '<option value="' + o[0] + '">' + esc(o[1]) + '</option>'; }).join('');
   }
   function filteredEdit() {
     var fp = $('eProduct').value, ft = $('eType').value, fr = $('eRet').value,
-        only = $('eOnly').value, q = $('eSearch').value.trim().toLowerCase();
+        fs = $('eStatus').value, only = $('eOnly').value,
+        q = $('eSearch').value.trim().toLowerCase();
     var cm = correctionsMap();
     return (state.ds.records || []).filter(function (r) {
       if (fp && r.productId !== fp) return false;
       if (ft && r.contentType !== ft) return false;
       if (fr && r.retention !== fr) return false;
+      if (fs && r.status !== fs) return false;
       if (only === 'edited' && !cm[state.keyById[r.id] || normKey(r)]) return false;
-      if (q && (String(r.title || '') + ' ' + String(r.subreddit || '')).toLowerCase().indexOf(q) < 0) return false;
+      if (q) {
+        var hay = (String(r.title || '') + ' ' + String(r.subreddit || '') + ' ' + String(r.id || '') +
+          ' ' + String(r.urls && r.urls.content || '') + ' ' + String(r.urls && r.urls.parent || '')).toLowerCase();
+        if (hay.indexOf(q) < 0) return false;
+      }
       return true;
     }).sort(function (a, b) {
       return (b.publishDate || '').localeCompare(a.publishDate || '');
@@ -390,40 +592,61 @@
   function inputHtml(field, value, cls) {
     return '<input class="cell-input ' + cls + '" data-field="' + field + '" value="' + esc(value) + '">';
   }
+  function detailRow(r, key, c) {
+    var changed = c && c.fields ? Object.keys(c.fields).map(function (f) { return FIELD_LABEL[f] || f; }).join('、') : '';
+    var src = r.source ? (r.source.sheet || '—') + ' · 第 ' + (r.source.row || '—') + ' 行' : '手工新增';
+    return '<tr class="detail-row" data-id="' + esc(r.id) + '"><td colspan="11">' +
+      '<div class="rec-detail">' +
+        '<div class="rd-meta"><b>' + esc(r.id) + '</b> · ' + esc(src) +
+          (c ? ' · <span class="rd-changed">已校正：' + esc(changed || (c.isNew ? '新增记录' : '—')) + '</span>' : '') +
+          ' · <span class="rd-key">' + esc(key) + '</span></div>' +
+        '<div class="rd-grid">' +
+          '<label>完整标题 / 内容' + inputHtml('title', readField(r, 'title'), 'title') + '</label>' +
+          '<label>内容链接' + inputHtml('contentUrl', readField(r, 'contentUrl'), 'url') + '</label>' +
+          '<label>原帖链接' + inputHtml('parentUrl', readField(r, 'parentUrl'), 'url') + '</label>' +
+        '</div>' +
+        '<div class="rd-actions">' +
+          (c ? '<button class="btn" data-revert="1">还原本条</button>' : '<span class="dim">未校正</span>') +
+        '</div>' +
+      '</div></td></tr>';
+  }
   function renderEditTable() {
     if (!state.ds) return;
+    var sc = document.querySelector('.edit-scroll');
+    var top = sc ? sc.scrollTop : 0;
     var list = filteredEdit(), cm = correctionsMap();
     var shown = list.slice(0, state.editLimit);
-    $('eCount').textContent = '匹配 ' + list.length + ' 条 · 显示 ' + shown.length +
-      ' 条 · 校正记录 ' + Object.keys(cm).length + ' 条';
-    $('eMoreBtn').hidden = list.length <= state.editLimit;
+    $('eCount').textContent = '匹配 ' + list.length + ' 条 · 已校正 ' + Object.keys(cm).length + ' 条';
+    $('eMoreBtn').hidden = true;
     if (!shown.length) {
-      $('editBody').innerHTML = '<tr><td colspan="14" class="empty">没有匹配的记录</td></tr>';
+      $('editBody').innerHTML = '<tr><td colspan="11" class="empty">没有匹配的记录</td></tr>';
+      updateBulk();
       return;
     }
     $('editBody').innerHTML = shown.map(function (r) {
       var key = state.keyById[r.id] || normKey(r), c = cm[key];
       var isNew = !!(c && c.isNew);
-      var badge = c
-        ? '<span class="badge manual">' + (isNew ? '新增' : '已校正') + '</span>'
-        : '<span class="num-dim" style="font-size:10.5px">原始</span>';
-      return '<tr class="' + (c ? 'edited ' : '') + (isNew ? 'is-new' : '') + '" data-id="' + esc(r.id) + '">' +
-        '<td class="left">' + badge + '</td>' +
+      var exp = !!state.expanded[r.id], sel = !!state.selected[r.id];
+      var main = '<tr class="rec-row ' + (c ? 'edited ' : '') + (isNew ? 'is-new' : '') + '" data-id="' + esc(r.id) + '">' +
+        '<td class="c-check"><input type="checkbox" class="row-sel" data-sel="1"' + (sel ? ' checked' : '') +
+          '><button class="row-exp' + (exp ? ' open' : '') + '" data-exp="1" title="展开链接与详情">›</button></td>' +
         '<td>' + inputHtml('publishDate', readField(r, 'publishDate'), 'date') + '</td>' +
         '<td>' + selectHtml('productId', readField(r, 'productId'), PRODUCT_OPTS) + '</td>' +
-        '<td class="left"><span class="type-tag ' + r.contentType + '">' + (r.contentType === 'post' ? '发帖' : '评论') + '</span></td>' +
-        '<td>' + inputHtml('title', readField(r, 'title'), 'title') + '</td>' +
-        '<td>' + inputHtml('subreddit', readField(r, 'subreddit'), '') + '</td>' +
+        '<td class="title-cell">' + (c ? '<i class="edited-dot" title="已校正"></i>' : '') +
+          '<span class="type-tag ' + r.contentType + '">' + (r.contentType === 'post' ? '帖' : '评') + '</span>' +
+          inputHtml('title', readField(r, 'title'), 'title') + '</td>' +
+        '<td>' + inputHtml('subreddit', readField(r, 'subreddit'), 'sub') + '</td>' +
         '<td>' + selectHtml('status', readField(r, 'status'), STATUS_OPTS) + '</td>' +
         '<td>' + selectHtml('retention', readField(r, 'retention'), RET_OPTS) + '</td>' +
         '<td>' + inputHtml('impressions', readField(r, 'impressions'), 'num') + '</td>' +
         '<td>' + inputHtml('upvotes', readField(r, 'upvotes'), 'num') + '</td>' +
         '<td>' + inputHtml('commentsReceived', readField(r, 'commentsReceived'), 'num') + '</td>' +
-        '<td>' + inputHtml('contentUrl', readField(r, 'contentUrl'), 'url') + '</td>' +
-        '<td>' + inputHtml('parentUrl', readField(r, 'parentUrl'), 'url') + '</td>' +
-        '<td class="left"><button class="row-del" data-del="1" title="删除这条记录">✕</button></td>' +
+        '<td class="c-act"><button class="row-del" data-del="1" title="删除这条记录">✕</button></td>' +
       '</tr>';
+      return main + (exp ? detailRow(r, key, c) : '');
     }).join('');
+    if (sc) sc.scrollTop = top;
+    updateBulk();
   }
   function findRecord(id) {
     for (var i = 0; i < state.ds.records.length; i++) {
@@ -431,29 +654,123 @@
     }
     return null;
   }
+  function refreshEditCount() {
+    $('eCount').textContent = '匹配 ' + filteredEdit().length + ' 条 · 已校正 ' +
+      Object.keys(correctionsMap()).length + ' 条';
+  }
+  function markRowEdited(tr, field) {
+    var row = tr.classList.contains('detail-row') ? tr.previousElementSibling : tr;
+    if (!row || !row.classList.contains('rec-row')) return;
+    row.classList.add('edited');
+    var cell = row.querySelector('.title-cell');
+    if (cell && !cell.querySelector('.edited-dot')) {
+      var i = document.createElement('i');
+      i.className = 'edited-dot'; i.title = '已校正';
+      cell.insertBefore(i, cell.firstChild);
+    }
+    var input = tr.querySelector('[data-field="' + field + '"]');
+    if (input) input.classList.add('cell-changed');
+  }
+  function needsRerender(field) {
+    if ($('eOnly').value === 'edited') return true;
+    if (field === 'productId' && $('eProduct').value) return true;
+    if (field === 'retention' && $('eRet').value) return true;
+    if (field === 'status' && $('eStatus').value) return true;
+    if ((field === 'title' || field === 'subreddit' || field === 'contentUrl' || field === 'parentUrl') && $('eSearch').value) return true;
+    return false;
+  }
   function onEditChange(e) {
     var el = e.target;
     if (!el.dataset || !el.dataset.field) return;
-    var tr = el.closest('tr'); if (!tr) return;
+    var tr = el.closest('tr'); if (!tr || !tr.dataset.id) return;
     var rec = findRecord(tr.dataset.id); if (!rec) return;
     var field = el.dataset.field, val = el.value;
     writeField(rec, field, val);
     saveCorrection(rec, field, val);
     preview();
-    var sc = document.querySelector('.edit-scroll'), top = sc ? sc.scrollTop : 0;
-    renderEditTable();
-    if (sc) sc.scrollTop = top;
-    msg('editMsg', '✓ 已修改「' + (FIELD_LABEL[field] || field) + '」，上方预览数字已联动。发布后才会上线。', 'ok');
+    markRowEdited(tr, field);
+    refreshEditCount();
+    afterChange();
+    msg('editMsg', '✓ 已修改「' + (FIELD_LABEL[field] || field) + '」，上方数字已联动，发布后生效。', 'ok');
+    if (needsRerender(field)) renderEditTable();
   }
   function onEditClick(e) {
-    var btn = e.target.closest ? e.target.closest('[data-del]') : null;
-    if (!btn) return;
-    if (btn.dataset.armed === '1') { deleteRecord(btn); return; }
-    btn.dataset.armed = '1'; btn.textContent = '确认?'; btn.style.color = 'var(--red)';
-    clearTimeout(btn._t);
-    btn._t = setTimeout(function () {
-      btn.dataset.armed = ''; btn.textContent = '✕'; btn.style.color = '';
-    }, 4000);
+    var t = e.target;
+    var expBtn = t.closest ? t.closest('[data-exp]') : null;
+    if (expBtn) {
+      var row = expBtn.closest('tr');
+      var id = row.dataset.id;
+      if (state.expanded[id]) {
+        delete state.expanded[id];
+        var next = row.nextElementSibling;
+        if (next && next.classList.contains('detail-row')) next.remove();
+        expBtn.classList.remove('open');
+      } else {
+        state.expanded[id] = true;
+        var rec = findRecord(id);
+        var cm = correctionsMap(), key = state.keyById[id] || normKey(rec);
+        row.insertAdjacentHTML('afterend', detailRow(rec, key, cm[key]));
+        expBtn.classList.add('open');
+      }
+      return;
+    }
+    var delBtn = t.closest ? t.closest('[data-del]') : null;
+    if (delBtn) {
+      if (delBtn.dataset.armed === '1') { deleteRecord(delBtn); return; }
+      delBtn.dataset.armed = '1'; delBtn.textContent = '确认?'; delBtn.style.color = 'var(--red)';
+      clearTimeout(delBtn._t);
+      delBtn._t = setTimeout(function () {
+        delBtn.dataset.armed = ''; delBtn.textContent = '✕'; delBtn.style.color = '';
+      }, 4000);
+      return;
+    }
+    var revBtn = t.closest ? t.closest('[data-revert]') : null;
+    if (revBtn) {
+      var drow = revBtn.closest('tr');
+      revertRecord(drow.dataset.id);
+    }
+  }
+  function onEditSelect(e) {
+    var el = e.target;
+    if (!el.classList.contains('row-sel')) return;
+    var tr = el.closest('tr');
+    if (!tr || !tr.dataset.id) return;
+    state.selected[tr.dataset.id] = el.checked;
+    updateBulk();
+  }
+  function selectAll(e) {
+    var checked = e.target.checked;
+    filteredEdit().forEach(function (r) { state.selected[r.id] = checked; });
+    Array.prototype.forEach.call(document.querySelectorAll('#editBody .row-sel'), function (b) { b.checked = checked; });
+    updateBulk();
+  }
+  function updateBulk() {
+    var ids = Object.keys(state.selected).filter(function (k) { return state.selected[k]; });
+    $('bulkBar').hidden = ids.length === 0;
+    $('bulkCount').textContent = '已选 ' + ids.length + ' 条';
+    var rows = document.querySelectorAll('#editBody .rec-row');
+    var all = rows.length > 0 && Array.prototype.every.call(rows, function (tr) {
+      return state.selected[tr.dataset.id];
+    });
+    $('eAll').checked = all;
+  }
+  function applyBulk() {
+    var ret = $('bRet').value, prod = $('bProduct').value, st = $('bStatus').value;
+    if (!ret && !prod && !st) { msg('editMsg', '请先选择要批量修改的字段', 'err'); return; }
+    var ids = Object.keys(state.selected).filter(function (k) { return state.selected[k]; });
+    var n = 0;
+    ids.forEach(function (id) {
+      var rec = findRecord(id); if (!rec) return;
+      if (ret) { writeField(rec, 'retention', ret); saveCorrection(rec, 'retention', ret); }
+      if (prod) { writeField(rec, 'productId', prod); saveCorrection(rec, 'productId', prod); }
+      if (st) { writeField(rec, 'status', st); saveCorrection(rec, 'status', st); }
+      n++;
+    });
+    state.selected = {};
+    $('bRet').value = ''; $('bProduct').value = ''; $('bStatus').value = '';
+    preview(); renderEditTable(); afterChange();
+    msg('editMsg', '✓ 已批量更新 ' + n + ' 条记录，预览数字已联动。', 'ok');
+    toast('已更新 ' + n + ' 条');
   }
   function deleteRecord(btn) {
     var tr = btn.closest('tr'), id = tr.dataset.id;
@@ -463,9 +780,26 @@
     list.push({ key: key, deleted: true });
     state.ds.meta.corrections = list;
     state.ds.records = state.ds.records.filter(function (r) { return r.id !== id; });
-    delete state.keyById[id];
-    preview(); renderEditTable();
+    delete state.keyById[id]; delete state.selected[id]; delete state.expanded[id];
+    preview(); renderEditTable(); afterChange();
     msg('editMsg', '已删除一条记录（下次上传 Excel 也会保持删除）。发布后生效。', 'ok');
+  }
+  function revertRecord(id) {
+    var rec = findRecord(id); if (!rec) return;
+    var key = state.keyById[id] || normKey(rec);
+    var orig = state.originals[key];
+    state.ds.meta.corrections = corrections().filter(function (c) { return c.key !== key; });
+    if (orig) {
+      for (var i = 0; i < state.ds.records.length; i++) {
+        if (state.ds.records[i].id === id) { state.ds.records[i] = JSON.parse(JSON.stringify(orig)); break; }
+      }
+    } else {
+      state.ds.records = state.ds.records.filter(function (r) { return r.id !== id; });
+      delete state.expanded[id]; delete state.selected[id];
+    }
+    buildKeyIndex();
+    preview(); renderEditTable(); afterChange();
+    msg('editMsg', '✓ 已还原本条记录到本次载入时的原始值。', 'ok');
   }
   function addRecord() {
     var id = 'M' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
@@ -480,41 +814,39 @@
     state.ds.records.unshift(rec);
     var key = normKey(rec); state.keyById[id] = key;
     corrections().push({ key: key, isNew: true, fields: {}, record: JSON.parse(JSON.stringify(rec)) });
-    ['eProduct', 'eType', 'eRet', 'eOnly', 'eSearch'].forEach(function (i) { $(i).value = ''; });
+    ['eProduct', 'eType', 'eRet', 'eStatus', 'eOnly', 'eSearch'].forEach(function (i) { $(i).value = ''; });
     syncEditTabs();
-    state.editLimit = Math.max(state.editLimit, 20);
-    preview(); renderEditTable();
-    msg('editMsg', '✓ 已新增一条空白发帖记录，请在上表中填写标题、版块、留存状态与曝光。', 'ok');
+    state.expanded[id] = true;
+    preview(); renderEditTable(); afterChange();
+    msg('editMsg', '✓ 已新增一条空白发帖记录，已自动展开供填写。', 'ok');
+    var first = document.querySelector('#editBody .rec-row .cell-input.title');
+    if (first) { first.focus(); first.select(); }
   }
   function clearCorrections() {
     state.ds.meta.corrections = [];
-    preview(); renderEditTable();
-    msg('editMsg', '已清除校正记录：当前显示的数据不变，但下次上传新 Excel 时不再回填这些手工修正。', 'info');
+    preview(); renderEditTable(); afterChange();
+    msg('editMsg', '已清除校正记录：当前数据不变，但下次上传新 Excel 时不再回填这些手工修正。', 'info');
   }
-
-  /* mark KPI inputs as user-edited */
-  function markDirty() { state.kpiDirty = true; }
   function syncEditTabs() {
     Array.prototype.forEach.call(document.querySelectorAll('.edit-tab'), function (b) {
       b.classList.toggle('active', (b.getAttribute('data-etype') || '') === ($('eType').value || ''));
     });
   }
 
-  /* ---------- step 3 : encrypt & publish ---------- */
+  /* ---------- publish ---------- */
   async function buildEncrypted() {
-    if (!state.unlocked || !state.ds) throw new Error('请先完成第 1 步解锁');
+    if (!state.unlocked || !state.ds) throw new Error('请先解锁');
     var ds = applyKpiFromInputs(JSON.parse(JSON.stringify(state.ds)));
     ds.meta.generated_at = new Date().toISOString();
     ds.meta.data_as_of = new Date().toISOString().slice(0, 10);
     var newPw = $('newPw').value;
     if (newPw) {
       if (newPw.length < 8) throw new Error('新密码至少 8 位');
-      return { text: await P.encryptJSON(ds, newPw), passwordChanged: true };
+      return { text: await P.encryptJSON(ds, newPw), passwordChanged: true, ds: ds };
     }
     if (!state.keyBytes || !state.saltBytes) throw new Error('密钥缺失，请重新解锁');
-    return { text: await P.encryptWithKeyBytes(ds, state.keyBytes, state.saltBytes), passwordChanged: false };
+    return { text: await P.encryptWithKeyBytes(ds, state.keyBytes, state.saltBytes), passwordChanged: false, ds: ds };
   }
-
   function download(text) {
     var blob = new Blob([text + '\n'], { type: 'text/plain;charset=utf-8' });
     var a = document.createElement('a');
@@ -523,12 +855,25 @@
     document.body.appendChild(a); a.click();
     setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
-
   async function publish() {
+    if (state.draftPending) {
+      $('pubDetails').open = true;
+      msg('pubMsg', '有待恢复的草稿：请先点顶部「恢复草稿」或「丢弃」，再发布。', 'err');
+      $('restoreBar').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      toast('请先处理未恢复的草稿');
+      return;
+    }
+    await saveCred();
     var token = $('ghToken').value.trim();
     var owner = $('ghOwner').value.trim(), repo = $('ghRepo').value.trim(), branch = $('ghBranch').value.trim() || 'main';
-    if (!owner || !repo) { msg('pubMsg', '请填写用户名与仓库名', 'err'); return; }
-    if (!token) { msg('pubMsg', '请填写 GitHub 访问令牌（或改用「仅下载 data.enc」）', 'err'); return; }
+    if (!owner || !repo) { $('pubDetails').open = true; msg('pubMsg', '请填写用户名与仓库名', 'err'); return; }
+    if (!token) {
+      $('pubDetails').open = true;
+      $('ghToken').focus();
+      msg('pubMsg', '请填写 GitHub 访问令牌（或点「下载 data.enc」手动替换）', 'err');
+      toast('请先填写访问令牌');
+      return;
+    }
     $('publishBtn').disabled = true;
     msg('pubMsg', '正在加密并提交…', 'info');
     try {
@@ -555,41 +900,56 @@
       var put = await fetch(base, { method: 'PUT', headers: headers, body: JSON.stringify(body) });
       var out = await put.json().catch(function () { return {}; });
       if (!put.ok) throw new Error('提交失败：HTTP ' + put.status + ' ' + (out.message || ''));
-      msg('pubMsg', '✓ 已提交到 ' + owner + '/' + repo + '（' + branch + '）。GitHub Pages 约 30–60 秒后生效，看板刷新即自动更新。' +
+      $('pubDetails').open = true;
+      msg('pubMsg', '✓ 已提交到 ' + owner + '/' + repo + '（' + branch + '）。约 30–60 秒后看板自动同步。' +
         (built.passwordChanged ? ' 访问密码已改为新密码，请重新分发给访客。' : ''), 'ok');
       toast('发布成功');
       $('newPw').value = '';
+      state.blob = built.text;
       if (built.passwordChanged) {
-        /* salt changed -> old session key is no longer valid; force a clean re-unlock */
-        state.blob = built.text;
         state.keyBytes = null; state.saltBytes = null;
         state.unlocked = false;
-        $('step2').hidden = true; $('step3').hidden = true;
-        msg('unlockMsg', '密码已变更，请用新密码重新验证后再继续操作', 'err');
-        $('adminPw').value = '';
-        $('newPw').value = '';
+        $('topbar').hidden = true; $('step2').hidden = true; $('stepCorrect').hidden = true;
+        $('stepGoals').hidden = true; $('step3').hidden = true; $('step1').hidden = false;
+        sessionStorage.removeItem(SESSION_KEY); sessionStorage.removeItem(SESSION_SALT);
+        localStorage.removeItem(LS_DRAFT); localStorage.removeItem(LS_CRED);
+        msg('unlockMsg', '密码已变更，请用新密码重新进入', 'err');
       } else {
-        state.blob = built.text;
+        state.ds = built.ds;
+        snapshotRecords();
+        localStorage.removeItem(LS_DRAFT);
+        updateSourceLabel();
+        renderEditTable();
+        state.baseline = stableStringify(state.ds);
+        updateDirty();
       }
     } catch (e) {
+      $('pubDetails').open = true;
       msg('pubMsg', '✗ ' + (e.message || e), 'err');
     }
     $('publishBtn').disabled = false;
   }
-
   async function downloadOnly() {
+    if (state.draftPending) {
+      $('pubDetails').open = true;
+      msg('pubMsg', '有待恢复的草稿：请先恢复或丢弃，再下载。', 'err');
+      return;
+    }
     try {
       var built = await buildEncrypted();
       download(built.text);
-      msg('pubMsg', '✓ 已下载 data.enc。请在 GitHub 仓库中用它替换同名文件（Commit 后看板自动更新）。' +
+      $('pubDetails').open = true;
+      msg('pubMsg', '✓ 已下载 data.enc。请在 GitHub 仓库替换同名文件并提交。' +
         (built.passwordChanged ? ' 访问密码已改为新密码。' : ''), 'ok');
-    } catch (e) { msg('pubMsg', '✗ ' + (e.message || e), 'err'); }
+      toast('已下载 data.enc');
+    } catch (e) { $('pubDetails').open = true; msg('pubMsg', '✗ ' + (e.message || e), 'err'); }
   }
 
-  document.addEventListener('DOMContentLoaded', function () {
+  /* ---------- boot & events ---------- */
+  function wireEvents() {
     $('unlockAdmin').addEventListener('click', unlock);
     $('adminPw').addEventListener('keydown', function (e) { if (e.key === 'Enter') unlock(); });
-    $('fileInput').addEventListener('change', function (e) { handleFile(e.target.files[0]); });
+    $('fileInput').addEventListener('change', function (e) { handleFile(e.target.files[0]); e.target.value = ''; });
     var dz = $('dropZone');
     ['dragenter', 'dragover'].forEach(function (ev) {
       dz.addEventListener(ev, function (e) { e.preventDefault(); dz.classList.add('drag'); });
@@ -598,40 +958,77 @@
       dz.addEventListener(ev, function (e) { e.preventDefault(); dz.classList.remove('drag'); });
     });
     dz.addEventListener('drop', function (e) { if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]); });
-    $('keepDataBtn').addEventListener('click', keepData);
-    $('loadJsonBtn').addEventListener('click', loadJson);
-    $('applyJsonBtn').addEventListener('click', applyJson);
-    $('applyKpiBtn').addEventListener('click', applyKpi);
+
     ['kpiPosts', 'kpiComments', 'kpiImpMin', 'kpiImpMax'].forEach(function (id) {
-      $(id).addEventListener('input', function () { markDirty(); updateSubNote(); });
+      $(id).addEventListener('input', onKpiInput);
     });
     $('subTargetBody').addEventListener('input', function (e) {
-      if (!e.target.classList.contains('sub-input')) return;
-      markDirty(); updateSubNote();
+      if (e.target.classList.contains('sub-input')) onKpiInput();
     });
     $('subTargetBody').addEventListener('change', function (e) {
       if (!e.target.classList.contains('featured-input')) return;
       var s = e.target.parentNode.querySelector('span');
       if (s) s.textContent = e.target.checked ? '显示' : '收起';
-      markDirty(); updateSubNote();
+      onKpiInput();
     });
+
     Array.prototype.forEach.call(document.querySelectorAll('.edit-tab'), function (b) {
       b.addEventListener('click', function () {
         $('eType').value = b.getAttribute('data-etype') || '';
-        syncEditTabs();
-        state.editLimit = 20; renderEditTable();
+        syncEditTabs(); renderEditTable();
       });
     });
-    ['eProduct', 'eType', 'eRet', 'eOnly'].forEach(function (id) {
-      $(id).addEventListener('change', function () { state.editLimit = 20; renderEditTable(); });
+    ['eProduct', 'eType', 'eRet', 'eStatus', 'eOnly'].forEach(function (id) {
+      $(id).addEventListener('change', renderEditTable);
     });
-    $('eSearch').addEventListener('input', function () { state.editLimit = 20; renderEditTable(); });
-    $('eMoreBtn').addEventListener('click', function () { state.editLimit += 20; renderEditTable(); });
-    $('editBody').addEventListener('change', onEditChange);
+    $('eSearch').addEventListener('input', renderEditTable);
+    $('eAll').addEventListener('change', selectAll);
+    $('editBody').addEventListener('change', function (e) { onEditChange(e); onEditSelect(e); });
     $('editBody').addEventListener('click', onEditClick);
+    $('bApply').addEventListener('click', applyBulk);
+    $('bCancel').addEventListener('click', function () {
+      state.selected = {};
+      Array.prototype.forEach.call(document.querySelectorAll('#editBody .row-sel'), function (b) { b.checked = false; });
+      updateBulk();
+    });
     $('eAddBtn').addEventListener('click', addRecord);
     $('eClearBtn').addEventListener('click', clearCorrections);
+    $('eMoreBtn').addEventListener('click', function () { state.editLimit += 100; renderEditTable(); });
+
     $('publishBtn').addEventListener('click', publish);
     $('downloadBtn').addEventListener('click', downloadOnly);
-  });
+    $('discardBtn').addEventListener('click', discardChanges);
+    $('restoreYes').addEventListener('click', restoreDraft);
+    $('restoreNo').addEventListener('click', discardDraft);
+    $('forgetCred').addEventListener('click', forgetCred);
+    $('lockBtn').addEventListener('click', function () {
+      sessionStorage.removeItem(SESSION_KEY);
+      sessionStorage.removeItem(SESSION_SALT);
+      location.reload();
+    });
+    ['ghOwner', 'ghRepo', 'ghBranch', 'ghToken'].forEach(function (id) {
+      $(id).addEventListener('change', function () {
+        clearTimeout(state.credTimer);
+        state.credTimer = setTimeout(saveCred, 400);
+      });
+    });
+    $('rememberCred').addEventListener('change', saveCred);
+    window.addEventListener('beforeunload', function (e) {
+      if (isDirty()) { e.preventDefault(); e.returnValue = ''; }
+    });
+  }
+
+  async function boot() {
+    wireEvents();
+    try {
+      var blob = await fetchBlob();
+      state.blob = blob;
+      if (await trySessionUnlock(blob)) return;
+    } catch (e) {
+      msg('unlockMsg', '读取线上数据失败：' + (e.message || e), 'err');
+    }
+    $('step1').hidden = false;
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
 })();
