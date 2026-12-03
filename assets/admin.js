@@ -11,14 +11,22 @@
   var SESSION_SALT = 'hy4_dash_salt';
   var LS_DRAFT = 'hy4_admin_draft_v1';
   var LS_CRED = 'hy4_admin_cred_v1';
+  var LS_SCOPE = 'hy4_admin_scope_v1';
 
   var state = {
     unlocked: false, ds: null, keyBytes: null, saltBytes: null, blob: '',
     baseline: '', keyById: {}, originals: {},
     selected: {}, expanded: {}, editLimit: 9999,
-    draftPending: null, saveTimer: null, credTimer: null
+    draftPending: null, saveTimer: null, credTimer: null,
+    lastFile: null, lastImport: null, importBaseline: null
   };
   var $ = function (id) { return document.getElementById(id); };
+  function updateScopeHint() {
+    var partial = $('importScope').value === 'partial';
+    $('importScopeHint').textContent = partial
+      ? '表里出现的记录更新 / 新增，表里没出现的历史记录全部原样保留；适合只导最近几天的局部表'
+      : '整表替换：新表里没有的记录会被删除，请确认这份表包含全部历史内容';
+  }
   function esc(s) {
     return String(s === null || s === undefined ? '' : s)
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -306,8 +314,16 @@
   }
   function restoreDraft() {
     var d = state.draftPending; if (!d) return;
+    var live = ((state.ds && state.ds.records) || []).length;
+    var draftCount = ((d.ds && d.ds.records) || []).length;
+    if (live && draftCount < live * 0.6) {
+      if (!window.confirm('这份草稿只有 ' + draftCount + ' 条记录，线上有 ' + live + ' 条，恢复会少掉 ' +
+        (live - draftCount) + ' 条历史数据。\n\n很可能是之前把「只含最近几天的局部表」当成整表导入留下的。\n\n' +
+        '点「取消」保留线上版本（可再点「丢弃」清掉草稿），点「确定」仍要恢复草稿。')) return;
+    }
     state.ds = d.ds;
     state.draftPending = null;
+    state.lastImport = null;
     $('restoreBar').hidden = true;
     buildKeyIndex(); fillKpiInputs(); renderSubTargets();
     preview(); renderEditTable(); updateDirty(); updateSourceLabel();
@@ -326,6 +342,7 @@
     state.ds = JSON.parse(state.baseline);
     localStorage.removeItem(LS_DRAFT);
     state.selected = {}; state.expanded = {};
+    state.lastImport = null; state.lastFile = null;
     buildKeyIndex(); snapshotRecords(); fillKpiInputs(); renderSubTargets();
     preview(); renderEditTable(); updateDirty(); updateSourceLabel();
     msg('editMsg', '已恢复到线上版本，未发布的改动已清除。', 'info');
@@ -575,6 +592,71 @@
     ds.meta.corrections = cleaned;
     return { applied: kept, overridden: overridden, kept: kept, cleaned: cleaned.length };
   }
+  /* ---------- partial (incremental) import ----------
+   * A workbook containing only the last few days must NOT wipe the rest of the
+   * dataset. Records absent from the file stay exactly as they are; present
+   * records overwrite by identity key, while values the new sheet left blank
+   * (e.g. impressions typed by hand in the workbench) are carried over. */
+  function trackerKey(t) {
+    return String(t.url || ('t|' + (t.title || '') + '|' + (t.publishDate || '') + '|' + (t.productId || '')));
+  }
+  function mergeTracker(oldT, newT) {
+    var list = JSON.parse(JSON.stringify(oldT || []));
+    if (!newT || !newT.length) return list;
+    var map = {};
+    list.forEach(function (t) { map[trackerKey(t)] = t; });
+    newT.forEach(function (t) {
+      var k = trackerKey(t), copy = JSON.parse(JSON.stringify(t));
+      if (map[k]) {
+        copy.repostStatus = map[k].repostStatus || 'pending';
+        list[list.indexOf(map[k])] = copy; map[k] = copy;
+      } else { list.push(copy); map[k] = copy; }
+    });
+    return list;
+  }
+  function mergePartial(oldDs, fresh, aliases) {
+    var merged = JSON.parse(JSON.stringify(oldDs));
+    merged.meta = merged.meta || {};
+    var deletedKeys = {};
+    ((fresh.meta && fresh.meta.corrections) || []).forEach(function (c) { if (c.deleted) deletedKeys[c.key] = 1; });
+    if (Object.keys(deletedKeys).length) {
+      merged.records = merged.records.filter(function (r) { return !deletedKeys[normKey(r)]; });
+    }
+    var recs = merged.records, byKey = {}, byUrl = {}, usedIds = {}, maxSeq = 0;
+    recs.forEach(function (r) {
+      byKey[normKey(r)] = r; usedIds[r.id] = 1;
+      var m = /^[PC](\d+)$/.exec(r.id || ''); if (m) maxSeq = Math.max(maxSeq, Number(m[1]));
+      var lk = linkKey(r); if (lk) (byUrl[lk] = byUrl[lk] || []).push(r);
+    });
+    var stats = { matched: 0, added: 0 };
+    fresh.records.forEach(function (nr) {
+      var nk = normKey(nr), ok = aliases[nk] || nk;
+      var target = byKey[nk] || byKey[ok];
+      if (!target) {
+        var lk = linkKey(nr);
+        if (lk && byUrl[lk] && byUrl[lk].length === 1) target = byUrl[lk][0];
+      }
+      var copy = JSON.parse(JSON.stringify(nr));
+      if (target) {
+        copy.id = target.id;
+        DIFF_FIELDS.forEach(function (f) {
+          if (!excelHasValue(nr, f[0])) writeField(copy, f[0], readField(target, f[0]));
+        });
+        recs[recs.indexOf(target)] = copy;
+        byKey[normKey(copy)] = copy;
+        stats.matched++;
+      } else {
+        var prefix = nr.contentType === 'comment' ? 'C' : 'P';
+        do { maxSeq++; copy.id = prefix + String(maxSeq).padStart(4, '0'); } while (usedIds[copy.id]);
+        usedIds[copy.id] = 1; recs.push(copy); byKey[nk] = copy;
+        stats.added++;
+      }
+    });
+    merged.deletedTracker = mergeTracker(oldDs.deletedTracker, fresh.deletedTracker);
+    merged.meta.corrections = (fresh.meta && fresh.meta.corrections) || [];
+    merged.meta.source_file = (fresh.meta && fresh.meta.source_file) || oldDs.meta.source_file;
+    return { ds: merged, stats: stats };
+  }
   function diffRecords(oldRecs, newRecs, aliases) {
     aliases = aliases || {};
     var om = {}, matchedOld = {}, pairs = [], added = [];
@@ -598,12 +680,14 @@
       if (p.alias) merged++;
       if (diffs.length) changed.push({ rec: p.rec, diffs: diffs, alias: p.alias });
     });
-    return { added: added, removed: removed, changed: changed, merged: merged };
+    return { added: added, removed: removed, changed: changed, merged: merged, matched: pairs.length };
   }
   function shortRec(r) {
     return '[' + (r.id || '—') + '] ' + String(r.title || r.body || '(无标题)').slice(0, 30);
   }
-  function renderDiff(d, recon, mode, keptFeatured) {
+  function renderDiff(d, recon, mode, keptFeatured, info) {
+    info = info || {};
+    var partial = info.scope === 'partial';
     var lines = [];
     d.added.slice(0, 6).forEach(function (r) { lines.push('<div class="diff-add">＋ 新增 ' + esc(shortRec(r)) + '</div>'); });
     d.removed.slice(0, 6).forEach(function (r) { lines.push('<div class="diff-del">－ 移除 ' + esc(shortRec(r)) + '</div>'); });
@@ -614,14 +698,31 @@
     });
     var more = (d.added.length + d.removed.length + d.changed.length) - lines.length;
     if (more > 0) lines.push('<div class="dim">…另有 ' + more + ' 处变化</div>');
-    $('diffBox').innerHTML =
-      '<div class="diff-head">与上一版相比：新增 <b>' + d.added.length + '</b> 条 · 移除 <b>' + d.removed.length +
-      '</b> 条 · <b>' + d.changed.length + '</b> 条字段变化' +
-      (d.merged ? ' · <b>' + d.merged + '</b> 条按相同链接识别为同一条' : '') + '</div>' +
-      '<div class="diff-sub">' + (mode === 'new'
-        ? '同名记录以新 Excel 为准：覆盖 <b>' + recon.overridden + '</b> 个手工校正字段，新表未填的 <b>' + recon.kept + '</b> 个字段沿用后台值'
-        : '沿用后台手工校正 <b>' + recon.applied + '</b> 条（新 Excel 不覆盖）') +
-      ' · 总目标 / 小项目标 · ' + keptFeatured + ' 个独立进度卡</div>' +
+    var head = partial
+      ? '<div class="diff-head">局部更新：更新 <b>' + info.updated + '</b> 条 · 新增 <b>' + d.added.length +
+        '</b> 条 · 另外 <b>' + info.untouched + '</b> 条历史记录未在本表中，<b>已原样保留</b>' +
+        (d.merged ? ' · <b>' + d.merged + '</b> 条按相同链接识别为同一条' : '') + '</div>'
+      : '<div class="diff-head">与上一版相比：新增 <b>' + d.added.length + '</b> 条 · 移除 <b>' + d.removed.length +
+        '</b> 条 · <b>' + d.changed.length + '</b> 条字段变化' +
+        (d.merged ? ' · <b>' + d.merged + '</b> 条按相同链接识别为同一条' : '') + '</div>';
+    var looksPartial = info.newCount < info.oldCount * 0.6;
+    var warn = (!partial && d.removed.length)
+      ? '<div class="diff-warn">⚠ ' + (looksPartial
+          ? '<b>这份表只有 ' + info.newCount + ' 条，线上有 ' + info.oldCount + ' 条，看起来是一份局部表。</b>'
+          : '') + '整表替换会移除 <b>' + d.removed.length + '</b> 条历史记录。若只想更新表里这几行：' +
+        '<button type="button" class="btn" id="diffFixScope">一键改成局部更新并重新导入</button></div>'
+      : '';
+    var modeNote = partial
+      ? (mode === 'new'
+          ? '表里出现的记录以新 Excel 为准（覆盖 <b>' + recon.overridden + '</b> 个手工校正字段）；表里没出现的记录及其手工校正原样保留'
+          : '沿用后台手工校正 <b>' + recon.applied + '</b> 条（新 Excel 不覆盖）；表里没出现的记录原样保留')
+      : (mode === 'new'
+          ? '同名记录以新 Excel 为准：覆盖 <b>' + recon.overridden + '</b> 个手工校正字段，新表未填的 <b>' + recon.kept + '</b> 个字段沿用后台值'
+          : '沿用后台手工校正 <b>' + recon.applied + '</b> 条（新 Excel 不覆盖）');
+    $('diffBox').innerHTML = warn + head +
+      '<div class="diff-sub">' + modeNote +
+      ' · 总目标 / 小项目标 · ' + keptFeatured + ' 个独立进度卡' +
+      (partial ? ' · 删帖追踪 ' + info.tracker + ' 条已保留' : '') + '</div>' +
       (lines.length ? '<details><summary>查看变化明细</summary><div class="diff-list">' + lines.join('') + '</div></details>' : '');
     $('diffBox').hidden = false;
   }
@@ -630,24 +731,48 @@
     if (!file) return;
     msg('dataMsg', '正在解析 ' + file.name + ' …', 'info');
     try {
+      state.lastFile = file;
+      state.importBaseline = JSON.parse(JSON.stringify(state.ds));
       var buf = await file.arrayBuffer();
       var wb = XLSX.read(buf, { type: 'array', cellDates: false });
-      var ds = P.parseWorkbook(wb, { sourceName: file.name });
-      if (!ds.records.length) throw new Error('未识别到任何发布记录，请检查模板结构');
+      var fresh = P.parseWorkbook(wb, { sourceName: file.name });
+      if (!fresh.records.length) throw new Error('未识别到任何发布记录，请检查模板结构');
       var oldRecs = JSON.parse(JSON.stringify(state.ds.records));
       var oldCorr = (state.ds.meta && state.ds.meta.corrections) || [];
       var mode = $('importMode').value;
-      var aliases = urlAliases(oldRecs, ds.records);
-      var recon = reconcileImported(ds, oldCorr, mode, aliases);
+      var scope = $('importScope').value;
+      var aliases = urlAliases(oldRecs, fresh.records);
+      var recon = reconcileImported(fresh, oldCorr, mode, aliases);
+      var ds = fresh, m = null;
+      if (scope === 'partial') {
+        m = mergePartial(state.ds, fresh, aliases);
+        ds = m.ds;
+      }
       var d = diffRecords(oldRecs, ds.records, aliases);
-      setDataset(ds, '解析完成：' + ds.records.length + ' 条记录（发帖 ' +
+      var untouched = scope === 'partial' ? Math.max(0, oldRecs.length - (m ? m.stats.matched : 0)) : 0;
+      state.lastImport = {
+        scope: scope, removed: d.removed.length,
+        oldCount: oldRecs.length, newCount: fresh.records.length
+      };
+      var info = {
+        scope: scope, untouched: untouched, updated: m ? m.stats.matched : 0,
+        oldCount: oldRecs.length, newCount: fresh.records.length,
+        tracker: (ds.deletedTracker || []).length
+      };
+      var fullNote = '解析完成：' + ds.records.length + ' 条记录（发帖 ' +
         ds.records.filter(function (r) { return r.contentType === 'post'; }).length + ' / 评论 ' +
         ds.records.filter(function (r) { return r.contentType === 'comment'; }).length + '），删帖追踪 ' +
-        ds.deletedTracker.length + ' 条' +
+        (ds.deletedTracker || []).length + ' 条' +
         (mode === 'new'
           ? '，同名记录已按新 Excel 覆盖（' + recon.overridden + ' 个手工校正字段被取代）'
-          : '，已回填 ' + recon.applied + ' 条手工校正') + '。');
-      renderDiff(d, recon, mode, (collectFeatured() || currentFeatured()).length);
+          : '，已回填 ' + recon.applied + ' 条手工校正') + '。';
+      var partialNote = scope === 'partial'
+        ? '局部更新完成：本次表内 ' + fresh.records.length + ' 条（更新 ' + m.stats.matched +
+          ' / 新增 ' + m.stats.added + '），另外 ' + untouched + ' 条历史记录原样保留，现共 ' + ds.records.length +
+          ' 条记录，删帖追踪 ' + (ds.deletedTracker || []).length + ' 条。'
+        : '';
+      setDataset(ds, scope === 'partial' ? partialNote : fullNote);
+      renderDiff(d, recon, mode, (collectFeatured() || currentFeatured()).length, info);
     } catch (e) {
       msg('dataMsg', '✗ 解析失败：' + (e.message || e), 'err');
     }
@@ -998,6 +1123,17 @@
     if (!ok) { jumpToMissingLinks(); toast('已筛出待补链接的记录'); }
     return ok;
   }
+  /* Guard against publishing a small incremental sheet as a full replacement. */
+  function confirmDataLoss() {
+    var li = state.lastImport;
+    if (!li || li.scope !== 'full' || !li.removed) return true;
+    var looksPartial = li.newCount < li.oldCount * 0.6;
+    return window.confirm(
+      (looksPartial ? '⚠ 这份表只有 ' + li.newCount + ' 条，线上原本 ' + li.oldCount + ' 条，看起来是一份局部表。\n\n' : '') +
+      '本次是「完整表格 · 替换全部」，会移除 ' + li.removed + ' 条历史记录。\n\n' +
+      '若只想更新表里这几行，请点「取消」，把「导入范围」改为「局部更新」后重新导入。\n\n' +
+      '点「确定」将按整表替换继续。');
+  }
 
   function applyBulk() {
     var ret = $('bRet').value, prod = $('bProduct').value, st = $('bStatus').value;
@@ -1125,6 +1261,7 @@
       return;
     }
     if (!confirmMissingLinks()) return;
+    if (!confirmDataLoss()) return;
     $('publishBtn').disabled = true;
     msg('pubMsg', '正在加密并提交…', 'info');
     try {
@@ -1187,6 +1324,7 @@
       return;
     }
     if (!confirmMissingLinks()) return;
+    if (!confirmDataLoss()) return;
     try {
       var built = await buildEncrypted();
       download(built.text);
@@ -1199,6 +1337,25 @@
 
   /* ---------- boot & events ---------- */
   function wireEvents() {
+    try {
+      var savedScope = localStorage.getItem(LS_SCOPE);
+      if (savedScope === 'full' || savedScope === 'partial') $('importScope').value = savedScope;
+    } catch (err) { /* ignore */ }
+    updateScopeHint();
+    $('importScope').addEventListener('change', function () {
+      updateScopeHint();
+      try { localStorage.setItem(LS_SCOPE, $('importScope').value); } catch (err) { /* ignore */ }
+    });
+    $('diffBox').addEventListener('click', function (e) {
+      if (!e.target || e.target.id !== 'diffFixScope' || !state.lastFile) return;
+      /* A full replacement already shrank the in-page dataset; restore the
+       * pre-import snapshot before re-importing as a partial update. */
+      if (state.importBaseline) state.ds = JSON.parse(JSON.stringify(state.importBaseline));
+      $('importScope').value = 'partial';
+      try { localStorage.setItem(LS_SCOPE, 'partial'); } catch (err) { /* ignore */ }
+      updateScopeHint();
+      handleFile(state.lastFile);
+    });
     $('unlockAdmin').addEventListener('click', unlock);
     $('adminPw').addEventListener('keydown', function (e) { if (e.key === 'Enter') unlock(); });
     $('fileInput').addEventListener('change', function (e) { handleFile(e.target.files[0]); e.target.value = ''; });

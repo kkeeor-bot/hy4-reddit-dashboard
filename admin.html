@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN" data-build="49ea498d">
+<html lang="zh-CN" data-build="8f05572a">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -28,10 +28,10 @@
     setInterval(check, 60000);
   })();
   </script>
-  <link rel="stylesheet" href="assets/style.css?v=ce41f87ab5">
+  <link rel="stylesheet" href="assets/style.css?v=c237f5763c">
   <script src="vendor/xlsx.full.min.js?v=c9506197ca"></script>
   <script src="assets/pipeline.js?v=eb0ed29e96"></script>
-  <script src="assets/admin.js?v=6ef1d531ad" defer></script>
+  <script src="assets/admin.js?v=a138b171ac" defer></script>
 </head>
 <body>
 <div class="admin-wrap">
@@ -83,10 +83,18 @@
   <div class="admin-card" id="step2" hidden>
     <h2>数据导入 <span class="h2-sub" id="sourceLabel"></span></h2>
     <label class="upload" id="dropZone">
-      <div class="big">点击选择或拖拽新版 .xlsx 到这里</div>
-      <div class="small">本地解析 · 沿用目标配置 · 同名记录按下方设置处理</div>
+      <div class="big">点击选择或拖拽 .xlsx 到这里（完整表 / 最近几天的局部表都行）</div>
+      <div class="small">本地解析 · 沿用目标配置 · 导入范围按下方设置处理</div>
       <input id="fileInput" type="file" accept=".xlsx,.xlsm,.xls">
     </label>
+    <div class="import-mode">
+      <label for="importScope">导入范围</label>
+      <select id="importScope">
+        <option value="partial">局部更新 · 只改表里的行（推荐）</option>
+        <option value="full">完整表格 · 替换全部数据</option>
+      </select>
+      <span id="importScopeHint">表里出现的记录更新 / 新增，表里没出现的历史记录全部原样保留；适合只导最近几天的局部表</span>
+    </div>
     <div class="import-mode">
       <label for="importMode">同名记录（标题一致）</label>
       <select id="importMode">
