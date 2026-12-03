@@ -65,6 +65,7 @@
   function cleanSub(raw) {
     var s = str(raw).replace(/[\r\n\t]/g, '').replace(/^["'\s]+|["'\s]+$/g, '');
     if (!s) return '';
+    if (/^\d+(\.\d+)?$/.test(s)) return '';   // a metric / Excel serial, not a subreddit
     if (!/^r\//i.test(s)) s = 'r/' + s;
     return s;
   }
@@ -72,8 +73,9 @@
   function safeUrl(raw) {
     var s = str(raw).replace(/[\r\n\t]/g, '');
     if (!s) return '';
+    if (/^\d+(\.\d+)?$/.test(s)) return '';   // Excel date serial or a metric must never become a URL
     if (!/^https?:\/\//i.test(s)) s = 'https://' + s.replace(/^\/+/, '');
-    return /^https?:\/\//i.test(s) ? s : '';
+    return /^https?:\/\/[^\s/]+\.[^\s/]+/i.test(s) ? s : '';
   }
 
   function num(v) {
@@ -86,11 +88,15 @@
   function toISODate(v) {
     if (v === undefined || v === null || v === '') return null;
     if (v instanceof Date && !isNaN(v.getTime())) return v.toISOString().slice(0, 10);
-    if (typeof v === 'number') {
-      var d = new Date(Math.round((v - 25569) * 86400000));
-      return isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
-    }
     var s = str(v);
+    /* Serial dates are often pasted as TEXT ("46358"), not numeric cells. */
+    if (typeof v === 'number' || /^\d{5}(\.\d+)?$/.test(s)) {
+      var n = Number(v);
+      if (n > 20000 && n < 80000) {
+        var d = new Date(Math.round((n - 25569) * 86400000));
+        return isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
+      }
+    }
     var m = s.match(/(\d{4})[\/\-\.](\d{1,2})[\/\-\.](\d{1,2})/);
     if (m) return m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2);
     m = s.match(/(\d{1,2})\s*月\s*(\d{1,2})\s*日/);
@@ -147,6 +153,9 @@
       if (commentsHeader < 0 && /^Comments/i.test(banner)) commentsHeader = r;
       if (postsHeader < 0 && str(cell(sheet, r, 2)) === '产品' && /Post/i.test(str(cell(sheet, r, 3)))) postsHeader = r;
     }
+    /* A plain Sheet1 with one header row has no block banners. Remember that
+     * before the fallbacks below assign fake header rows. */
+    var bannerFound = postsHeader >= 0 || commentsHeader >= 0;
     if (postsHeader < 0) postsHeader = 1;                 // fallback: row 2
     if (commentsHeader < 0) commentsHeader = Math.max(postsHeader + 1, 47); // fallback: row 48
 
@@ -183,6 +192,71 @@
     var records = [];
     var seq = 0;
 
+    /* --- Flat single-header sheets (e.g. "last 4 days" incremental files) ---
+     * These have ONE header row using the same column names as the Posts block,
+     * but no "Posts"/"Comments" banners. Earlier versions fell back to hard-coded
+     * column numbers, silently reading the link as the title and the date serial
+     * as the URL. Detect the header by name and read every column by name. */
+    var flat = null, diagnostics = null;
+    if (!bannerFound) {
+      for (var fr = 0; fr <= Math.min(lastRow, 6); fr++) {
+        var fh = hmap(fr);
+        if (fh.product >= 0 && fh.title >= 0 && (fh.status >= 0 || fh.url >= 0)) {
+          flat = { row: fr, h: fh }; break;
+        }
+      }
+      if (!flat) {
+        throw new Error('无法识别表头：请使用原模板，或含「产品 / Post 标题 / 进度 / 发布链接」等列名的表');
+      }
+    }
+    if (flat) {
+      var hCol = flat.h;
+      var flatIsComment = /评论具体内容/.test(str(cell(sheet, flat.row, hCol.title)));
+      var colNames = {};
+      ['product', 'title', 'status', 'url', 'sub', 'publishDate', 'reviewDate',
+        'upvotes', 'comments', 'impressions', 'retention'].forEach(function (k) {
+        if (hCol[k] >= 0) colNames[k] = str(cell(sheet, flat.row, hCol[k]))
+          .replace(/[\r\n\t]+/g, ' ').trim();
+      });
+      var lastProd = '';
+      for (var fx = flat.row + 1; fx <= lastRow; fx++) {
+        var fProdRaw = str(cell(sheet, fx, hCol.product));
+        if (fProdRaw) lastProd = fProdRaw;      // merged product cells: inherit from above
+        var fProd = fProdRaw || lastProd;
+        var fTitle = str(cell(sheet, fx, hCol.title));
+        var fUrl = hCol.url >= 0 ? safeUrl(cell(sheet, fx, hCol.url)) : '';
+        if (!fTitle && !fUrl) continue;
+        var fStatus = hCol.status >= 0
+          ? statusOf(cell(sheet, fx, hCol.status)) : (fUrl ? 'published' : 'draft');
+        var fDate = hCol.publishDate >= 0 ? toISODate(cell(sheet, fx, hCol.publishDate)) : null;
+        if (!fDate && hCol.reviewDate >= 0) fDate = toISODate(cell(sheet, fx, hCol.reviewDate));
+        var fSub = hCol.sub >= 0 ? cleanSub(cell(sheet, fx, hCol.sub)) : '';
+        var fRet = (fStatus === 'published' && hCol.retention >= 0)
+          ? retentionOf(cell(sheet, fx, hCol.retention)) : 'pending';
+        var fv = function (key) { return hCol[key] >= 0 ? num(cell(sheet, fx, hCol[key])) : null; };
+        records.push({
+          id: (flatIsComment ? 'C' : 'P') + String(++seq).padStart(4, '0'),
+          contentType: flatIsComment ? 'comment' : 'post',
+          productId: productId(fProd), productRaw: fProd,
+          title: fTitle || fUrl, body: flatIsComment ? (fTitle || fUrl) : '',
+          subreddit: fSub,
+          status: fStatus,
+          reviewDate: null, publishDate: fStatus === 'published' ? fDate : null,
+          urls: { content: fUrl, parent: '', comment: flatIsComment ? fUrl : '' },
+          metrics: {
+            upvotes: fv('upvotes'), commentsReceived: fv('comments'), impressions: fv('impressions')
+          },
+          retention: fRet,
+          source: { sheet: wb.SheetNames[0], row: fx + 1, block: flatIsComment ? 'Comments' : 'Posts' }
+        });
+      }
+      diagnostics = {
+        mode: 'flat', sheet: wb.SheetNames[0], headerRow: flat.row + 1,
+        dataRows: records.length, dataStartRow: flat.row + 2, dataEndRow: lastRow + 1,
+        columns: colNames
+      };
+    }
+    if (!flat) {
     /* --- Posts block --- */
     var pProd = pick(postsHeader, pH, 'product', 2);
     for (var r1 = postsHeader + 1; r1 < Math.min(commentsHeader, lastRow + 1); r1++) {
@@ -248,6 +322,13 @@
           : 'pending',
         source: { sheet: wb.SheetNames[0], row: r2 + 1, block: 'Comments' }
       });
+    }
+    } /* end: template (banner) parsing */
+    if (!diagnostics) {
+      diagnostics = {
+        mode: 'template', sheet: wb.SheetNames[0],
+        dataRows: records.length, columns: {}
+      };
     }
 
     /* --- KPI from schedule sheet --- */
@@ -354,7 +435,10 @@
       products: PRODUCTS,
       kpi: kpi,
       records: records,
-      deletedTracker: tracker
+      deletedTracker: tracker,
+      /* Non-persistent: the admin console uses this to show what was recognized.
+       * mergePartial() starts from the OLD dataset, so it never reaches data.enc. */
+      diagnostics: diagnostics
     };
   }
 

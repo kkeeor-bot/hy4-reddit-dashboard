@@ -18,7 +18,7 @@
     baseline: '', keyById: {}, originals: {},
     selected: {}, expanded: {}, editLimit: 9999,
     draftPending: null, saveTimer: null, credTimer: null,
-    lastFile: null, lastImport: null, importBaseline: null
+    lastFile: null, lastImport: null, importBaseline: null, lastParse: null
   };
   var $ = function (id) { return document.getElementById(id); };
   function updateScopeHint() {
@@ -321,6 +321,13 @@
         (live - draftCount) + ' 条历史数据。\n\n很可能是之前把「只含最近几天的局部表」当成整表导入留下的。\n\n' +
         '点「取消」保留线上版本（可再点「丢弃」清掉草稿），点「确定」仍要恢复草稿。')) return;
     }
+    var suspect = suspectRecords(d.ds && d.ds.records);
+    if (suspect.length) {
+      if (!window.confirm('⚠ 这份草稿里有 ' + suspect.length + ' 条疑似识别错位的记录（' +
+        suspect.slice(0, 3).map(function (r) { return r.id + '：' + recordIssues(r).join('、'); }).join('；') +
+        '）。\n\n多半是旧版解析器把表头 / 列顺序读错留下的。\n\n' +
+        '点「取消」保留线上版本（建议再点「丢弃」清掉草稿），点「确定」仍要恢复草稿。')) return;
+    }
     state.ds = d.ds;
     state.draftPending = null;
     state.lastImport = null;
@@ -342,7 +349,8 @@
     state.ds = JSON.parse(state.baseline);
     localStorage.removeItem(LS_DRAFT);
     state.selected = {}; state.expanded = {};
-    state.lastImport = null; state.lastFile = null;
+    state.lastImport = null; state.lastFile = null; state.lastParse = null;
+    $('parseBox').hidden = true;
     buildKeyIndex(); snapshotRecords(); fillKpiInputs(); renderSubTargets();
     preview(); renderEditTable(); updateDirty(); updateSourceLabel();
     msg('editMsg', '已恢复到线上版本，未发布的改动已清除。', 'info');
@@ -494,6 +502,90 @@
     updateSubNote();
     preview();
     afterChange();
+  }
+
+  /* ---------- parse sanity check ----------
+   * A flat incremental sheet once got read with hard-coded column numbers:
+   * the link became the title, an Excel date serial became "https://46358",
+   * and every row was filed as 草稿 / 其他. Show what was recognized and block
+   * those records from being published by accident. */
+  var STATUS_TEXT = { published: '已发布', in_review: '已审核', draft: '草稿' };
+  var RET_TEXT = { retained: '已留存7天', pending: '未满7天', deleted: '已被删' };
+  var PROD_TEXT = {};
+  PRODUCT_OPTS.forEach(function (o) { PROD_TEXT[o[0]] = o[1]; });
+
+  function recordIssues(r) {
+    var out = [];
+    var title = String(r.title || '').trim();
+    var url = String((r.urls && (r.urls.content || r.urls.comment || r.urls.parent)) || '').trim();
+    if (/^https?:\/\//i.test(title)) out.push('标题被读成了链接');
+    if (/^https?:\/\/\d+(\.\d+)?$/i.test(url)) out.push('链接是数字');
+    if (!title) out.push('标题为空');
+    if (r.status === 'draft' && url) out.push('草稿却有链接');
+    return out;
+  }
+  function suspectRecords(records) {
+    return (records || []).filter(function (r) { return recordIssues(r).length > 0; });
+  }
+  function shortUrl(u) {
+    var s = String(u || '');
+    if (!s) return '—';
+    return s.replace(/^https?:\/\/(www\.)?/, '').slice(0, 30) + (s.length > 36 ? '…' : '');
+  }
+  function renderParsePreview(diag, records) {
+    var box = $('parseBox');
+    if (!box) return;
+    if (!diag || !records || !records.length) { box.hidden = true; return; }
+    var bad = suspectRecords(records);
+    var cols = [];
+    Object.keys(diag.columns || {}).forEach(function (k) {
+      var v = diag.columns[k]; if (v && cols.indexOf(v) < 0) cols.push(v);
+    });
+    var rows = records.slice(0, 8).map(function (r) {
+      var issues = recordIssues(r);
+      var url = String((r.urls && (r.urls.content || r.urls.comment || r.urls.parent)) || '');
+      var href = /^https?:\/\//i.test(url) ? url : '#';
+      return '<tr' + (issues.length ? ' class="bad"' : '') + '>' +
+        '<td>' + (r.source && r.source.row || '—') + '</td>' +
+        '<td class="left" title="' + esc(r.title) + '">' + esc(String(r.title || '').slice(0, 32)) + '</td>' +
+        '<td>' + (r.contentType === 'comment' ? '评论' : '发帖') + '</td>' +
+        '<td>' + esc(PROD_TEXT[r.productId] || r.productId || '—') + '</td>' +
+        '<td>' + esc(STATUS_TEXT[r.status] || r.status || '—') + '</td>' +
+        '<td>' + esc(r.publishDate || '—') + '</td>' +
+        '<td>' + esc(RET_TEXT[r.retention] || r.retention || '—') + '</td>' +
+        '<td class="left"><a href="' + esc(href) + '" target="_blank" rel="noopener">' + esc(shortUrl(url)) + '</a></td>' +
+        '</tr>';
+    }).join('');
+    var more = records.length - Math.min(records.length, 8);
+    var how = diag.mode === 'flat'
+      ? esc(diag.sheet || '工作表') + ' 第 ' + diag.headerRow + ' 行为表头，数据第 ' +
+        diag.dataStartRow + '–' + diag.dataEndRow + ' 行 · 按列名读取（' +
+        esc(cols.slice(0, 6).join(' / ')) + (cols.length > 6 ? ' …' : '') + '）'
+      : '原模板 Posts / Comments 分块 · ' + esc(diag.sheet || '工作表') + ' · 按分块表头读取';
+    box.innerHTML =
+      '<div class="parse-head">本次识别 <b>' + records.length + '</b> 条 · ' + how + '</div>' +
+      '<div class="parse-scroll"><table class="parse-tbl"><thead><tr>' +
+        '<th>行</th><th class="left">标题</th><th>类型</th><th>产品</th><th>进度</th>' +
+        '<th>发布日期</th><th>留存</th><th class="left">链接</th>' +
+      '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      (more > 0 ? '<div class="dim">…另有 ' + more + ' 条，详见下方「逐条校准」</div>' : '') +
+      (bad.length
+        ? '<div class="parse-warn">⚠ ' + bad.length + ' 条疑似识别错位（' +
+          esc(bad.slice(0, 3).map(function (r) {
+            return r.id + '：' + recordIssues(r).join('、');
+          }).join('；')) + '）。请检查表头与列顺序后重新导入，发布时也会再次提醒。</div>'
+        : '<div class="parse-ok">✓ 未发现错位迹象：标题、链接、日期、进度都已按列名正确读取</div>');
+    box.hidden = false;
+  }
+  function confirmParseIssues() {
+    var bad = suspectRecords(state.ds && state.ds.records);
+    if (!bad.length) return true;
+    return window.confirm('⚠ 当前数据里有 ' + bad.length + ' 条疑似识别错位的记录：\n' +
+      bad.slice(0, 5).map(function (r) {
+        return '· ' + r.id + '  ' + String(r.title || '').slice(0, 30) + '（' + recordIssues(r).join('、') + '）';
+      }).join('\n') + (bad.length > 5 ? '\n· …另有 ' + (bad.length - 5) + ' 条' : '') +
+      '\n\n这通常是 Excel 表头或列顺序没被正确识别造成的。\n' +
+      '建议点「取消」，检查表格后重新导入；点「确定」仍要带着这些数据发布。');
   }
 
   /* ---------- import with diff ---------- */
@@ -730,12 +822,15 @@
   async function handleFile(file) {
     if (!file) return;
     msg('dataMsg', '正在解析 ' + file.name + ' …', 'info');
+    $('parseBox').hidden = true;
     try {
       state.lastFile = file;
       state.importBaseline = JSON.parse(JSON.stringify(state.ds));
       var buf = await file.arrayBuffer();
       var wb = XLSX.read(buf, { type: 'array', cellDates: false });
       var fresh = P.parseWorkbook(wb, { sourceName: file.name });
+      var diag = fresh.diagnostics || null;
+      delete fresh.diagnostics;   /* UI-only metadata must never reach data.enc */
       if (!fresh.records.length) throw new Error('未识别到任何发布记录，请检查模板结构');
       var oldRecs = JSON.parse(JSON.stringify(state.ds.records));
       var oldCorr = (state.ds.meta && state.ds.meta.corrections) || [];
@@ -773,7 +868,10 @@
         : '';
       setDataset(ds, scope === 'partial' ? partialNote : fullNote);
       renderDiff(d, recon, mode, (collectFeatured() || currentFeatured()).length, info);
+      state.lastParse = { diag: diag, count: fresh.records.length, at: Date.now() };
+      renderParsePreview(diag, fresh.records);
     } catch (e) {
+      $('parseBox').hidden = true;
       msg('dataMsg', '✗ 解析失败：' + (e.message || e), 'err');
     }
   }
@@ -1262,6 +1360,7 @@
     }
     if (!confirmMissingLinks()) return;
     if (!confirmDataLoss()) return;
+    if (!confirmParseIssues()) return;
     $('publishBtn').disabled = true;
     msg('pubMsg', '正在加密并提交…', 'info');
     try {
@@ -1325,6 +1424,7 @@
     }
     if (!confirmMissingLinks()) return;
     if (!confirmDataLoss()) return;
+    if (!confirmParseIssues()) return;
     try {
       var built = await buildEncrypted();
       download(built.text);

@@ -526,6 +526,33 @@ details.advanced .field { margin-top: 12px; }
   height: 26px; padding: 0 10px; margin-left: 8px; font-size: 11px;
   border-color: #e0aaaa; color: #a43636;
 }
+/* ---- import recognition preview ---- */
+.parse-box {
+  margin-top: 10px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--surface-2); padding: 11px 13px; font-size: 12px;
+}
+.parse-head { color: var(--text-2); line-height: 1.6; margin-bottom: 8px; }
+.parse-head b { color: var(--accent); font-size: 13px; }
+.parse-scroll { overflow-x: auto; }
+.parse-tbl { width: 100%; border-collapse: collapse; font-size: 11px; min-width: 720px; }
+.parse-tbl th, .parse-tbl td {
+  padding: 5px 7px; border-bottom: 1px solid var(--border);
+  text-align: center; white-space: nowrap;
+}
+.parse-tbl th { color: var(--muted); font-weight: 600; }
+.parse-tbl td.left, .parse-tbl th.left {
+  text-align: left; max-width: 210px; overflow: hidden; text-overflow: ellipsis;
+}
+.parse-tbl a { color: var(--accent); text-decoration: none; }
+.parse-tbl a:hover { text-decoration: underline; }
+.parse-tbl tr.bad td { background: #fff5f5; color: #a43636; }
+.parse-ok, .parse-warn { margin-top: 8px; font-size: 11.5px; line-height: 1.6; }
+.parse-ok { color: var(--green); }
+.parse-warn {
+  color: #a43636; background: #fff5f5; border: 1px solid #f0c9c9;
+  border-radius: 8px; padding: 8px 10px;
+}
+
 .dim { color: var(--muted); font-size: 11px; }
 
 .bulk-bar {
