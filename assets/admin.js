@@ -500,44 +500,128 @@
     msg('dataMsg', '✓ ' + note, 'ok');
   }
 
-  function diffRecords(oldRecs, newRecs) {
-    var om = {}, nm = {};
+  /* ---------- import reconciliation ----------
+   * A freshly parsed workbook wins over manual corrections for the same record,
+   * but only when that cell actually carries a value. Empty status / retention
+   * cells parse to 'draft' / 'pending', so those defaults must not wipe a
+   * correction made in the workbench (e.g. an exposure figure typed by hand). */
+  function excelHasValue(rec, field) {
+    if (field === 'status') return !!rec.status && rec.status !== 'draft';
+    if (field === 'retention') return !!rec.retention && rec.retention !== 'pending';
+    var v = readField(rec, field);
+    return v !== '' && v !== null && v !== undefined;
+  }
+  function linkKey(r) {
+    var u = normalizeUrl(readField(r, 'contentUrl'));
+    return u ? r.contentType + '|' + u.toLowerCase() : '';
+  }
+  /* Title edited but published link unchanged -> still the same record, not
+   * "one removed + one added". Only unambiguous (unique on both sides) links. */
+  function urlAliases(oldRecs, newRecs) {
+    var alias = {}, oByUrl = {}, nByUrl = {}, oKeys = {}, nKeys = {};
+    function index(map, r) { var k = linkKey(r); if (k) (map[k] = map[k] || []).push(r); }
+    oldRecs.forEach(function (r) { index(oByUrl, r); oKeys[normKey(r)] = 1; });
+    newRecs.forEach(function (r) { index(nByUrl, r); nKeys[normKey(r)] = 1; });
+    Object.keys(nByUrl).forEach(function (k) {
+      if (!oByUrl[k] || oByUrl[k].length !== 1 || nByUrl[k].length !== 1) return;
+      var nk = normKey(nByUrl[k][0]), ok = normKey(oByUrl[k][0]);
+      if (nk !== ok && !oKeys[nk] && !nKeys[ok]) alias[nk] = ok;
+    });
+    return alias;
+  }
+  function reconcileImported(ds, oldCorr, mode, aliases) {
+    if (mode === 'keep') {
+      var applied = reapplyCorrections(ds, oldCorr);
+      return { applied: applied, overridden: 0, kept: 0, cleaned: oldCorr.length };
+    }
+    ds.meta = ds.meta || {};
+    var aliasByOld = {};
+    Object.keys(aliases).forEach(function (nk) { aliasByOld[aliases[nk]] = nk; });
+    function targetFor(key) {
+      var alt = aliasByOld[key];
+      for (var i = 0; i < ds.records.length; i++) {
+        var k = normKey(ds.records[i]);
+        if (k === key || (alt && k === alt)) return ds.records[i];
+      }
+      return null;
+    }
+    var cleaned = [], overridden = 0, kept = 0;
+    oldCorr.forEach(function (c) {
+      var copy = JSON.parse(JSON.stringify(c));
+      if (c.deleted) {
+        var alt = aliasByOld[c.key];
+        ds.records = ds.records.filter(function (r) {
+          var k = normKey(r);
+          return k !== c.key && (!alt || k !== alt);
+        });
+        cleaned.push(copy);
+        return;
+      }
+      if (c.isNew && c.record) {
+        var dup = ds.records.some(function (r) { return normKey(r) === c.key; });
+        if (!dup) ds.records.unshift(JSON.parse(JSON.stringify(c.record)));
+        cleaned.push(copy);
+        return;
+      }
+      var target = targetFor(c.key);
+      if (!target) { cleaned.push(copy); kept += Object.keys(c.fields || {}).length; return; }
+      var fields = {};
+      Object.keys(c.fields || {}).forEach(function (f) {
+        if (excelHasValue(target, f)) overridden++;
+        else { fields[f] = c.fields[f]; writeField(target, f, c.fields[f]); kept++; }
+      });
+      if (Object.keys(fields).length) { copy.fields = fields; cleaned.push(copy); }
+    });
+    ds.meta.corrections = cleaned;
+    return { applied: kept, overridden: overridden, kept: kept, cleaned: cleaned.length };
+  }
+  function diffRecords(oldRecs, newRecs, aliases) {
+    aliases = aliases || {};
+    var om = {}, matchedOld = {}, pairs = [], added = [];
     oldRecs.forEach(function (r) { om[normKey(r)] = r; });
-    newRecs.forEach(function (r) { nm[normKey(r)] = r; });
-    var added = [], removed = [], changed = [];
-    Object.keys(nm).forEach(function (k) { if (!om[k]) added.push(nm[k]); });
-    Object.keys(om).forEach(function (k) { if (!nm[k]) removed.push(om[k]); });
-    Object.keys(nm).forEach(function (k) {
-      if (!om[k]) return;
+    newRecs.forEach(function (r) {
+      var nk = normKey(r), ok = aliases[nk] || nk;
+      var o = om[nk] || om[ok];
+      if (o) { matchedOld[normKey(o)] = 1; pairs.push({ rec: r, old: o, alias: nk !== ok }); }
+      else added.push(r);
+    });
+    var removed = oldRecs.filter(function (r) { return !matchedOld[normKey(r)]; });
+    var changed = [], merged = 0;
+    pairs.forEach(function (p) {
       var diffs = [];
       DIFF_FIELDS.forEach(function (f) {
-        var a = readField(om[k], f[0]), b = readField(nm[k], f[0]);
+        var a = readField(p.old, f[0]), b = readField(p.rec, f[0]);
         if (String(a === null || a === undefined ? '' : a) !== String(b === null || b === undefined ? '' : b)) {
           diffs.push({ label: f[1], from: a, to: b });
         }
       });
-      if (diffs.length) changed.push({ rec: nm[k], diffs: diffs });
+      if (p.alias) merged++;
+      if (diffs.length) changed.push({ rec: p.rec, diffs: diffs, alias: p.alias });
     });
-    return { added: added, removed: removed, changed: changed };
+    return { added: added, removed: removed, changed: changed, merged: merged };
   }
   function shortRec(r) {
     return '[' + (r.id || '—') + '] ' + String(r.title || r.body || '(无标题)').slice(0, 30);
   }
-  function renderDiff(d, keptCorr, keptFeatured) {
+  function renderDiff(d, recon, mode, keptFeatured) {
     var lines = [];
     d.added.slice(0, 6).forEach(function (r) { lines.push('<div class="diff-add">＋ 新增 ' + esc(shortRec(r)) + '</div>'); });
     d.removed.slice(0, 6).forEach(function (r) { lines.push('<div class="diff-del">－ 移除 ' + esc(shortRec(r)) + '</div>'); });
     d.changed.slice(0, 8).forEach(function (c) {
-      lines.push('<div class="diff-chg">~ ' + esc(shortRec(c.rec)) + ' · ' +
+      lines.push('<div class="diff-chg">~ ' + esc(shortRec(c.rec)) +
+        (c.alias ? ' <span class="dim">（标题有改动，按相同链接识别为同一条）</span>' : '') + ' · ' +
         c.diffs.map(function (x) { return esc(x.label) + ' ' + esc(x.from === '' || x.from === null ? '空' : x.from) + ' → ' + esc(x.to === '' || x.to === null ? '空' : x.to); }).join('，') + '</div>');
     });
     var more = (d.added.length + d.removed.length + d.changed.length) - lines.length;
     if (more > 0) lines.push('<div class="dim">…另有 ' + more + ' 处变化</div>');
     $('diffBox').innerHTML =
       '<div class="diff-head">与上一版相比：新增 <b>' + d.added.length + '</b> 条 · 移除 <b>' + d.removed.length +
-      '</b> 条 · <b>' + d.changed.length + '</b> 条字段变化</div>' +
-      '<div class="diff-sub">配置沿用：' + (keptCorr ? keptCorr + ' 条手工校正 · ' : '') +
-      '总目标 / 小项目标 · ' + keptFeatured + ' 个独立进度卡</div>' +
+      '</b> 条 · <b>' + d.changed.length + '</b> 条字段变化' +
+      (d.merged ? ' · <b>' + d.merged + '</b> 条按相同链接识别为同一条' : '') + '</div>' +
+      '<div class="diff-sub">' + (mode === 'new'
+        ? '同名记录以新 Excel 为准：覆盖 <b>' + recon.overridden + '</b> 个手工校正字段，新表未填的 <b>' + recon.kept + '</b> 个字段沿用后台值'
+        : '沿用后台手工校正 <b>' + recon.applied + '</b> 条（新 Excel 不覆盖）') +
+      ' · 总目标 / 小项目标 · ' + keptFeatured + ' 个独立进度卡</div>' +
       (lines.length ? '<details><summary>查看变化明细</summary><div class="diff-list">' + lines.join('') + '</div></details>' : '');
     $('diffBox').hidden = false;
   }
@@ -552,13 +636,18 @@
       if (!ds.records.length) throw new Error('未识别到任何发布记录，请检查模板结构');
       var oldRecs = JSON.parse(JSON.stringify(state.ds.records));
       var oldCorr = (state.ds.meta && state.ds.meta.corrections) || [];
-      var nBack = reapplyCorrections(ds, oldCorr);
-      var d = diffRecords(oldRecs, ds.records);
+      var mode = $('importMode').value;
+      var aliases = urlAliases(oldRecs, ds.records);
+      var recon = reconcileImported(ds, oldCorr, mode, aliases);
+      var d = diffRecords(oldRecs, ds.records, aliases);
       setDataset(ds, '解析完成：' + ds.records.length + ' 条记录（发帖 ' +
         ds.records.filter(function (r) { return r.contentType === 'post'; }).length + ' / 评论 ' +
         ds.records.filter(function (r) { return r.contentType === 'comment'; }).length + '），删帖追踪 ' +
-        ds.deletedTracker.length + ' 条' + (nBack ? '，已回填 ' + nBack + ' 条手工校正' : '') + '。');
-      renderDiff(d, oldCorr.length, (collectFeatured() || currentFeatured()).length);
+        ds.deletedTracker.length + ' 条' +
+        (mode === 'new'
+          ? '，同名记录已按新 Excel 覆盖（' + recon.overridden + ' 个手工校正字段被取代）'
+          : '，已回填 ' + recon.applied + ' 条手工校正') + '。');
+      renderDiff(d, recon, mode, (collectFeatured() || currentFeatured()).length);
     } catch (e) {
       msg('dataMsg', '✗ 解析失败：' + (e.message || e), 'err');
     }
@@ -1113,6 +1202,11 @@
     $('unlockAdmin').addEventListener('click', unlock);
     $('adminPw').addEventListener('keydown', function (e) { if (e.key === 'Enter') unlock(); });
     $('fileInput').addEventListener('change', function (e) { handleFile(e.target.files[0]); e.target.value = ''; });
+    $('importMode').addEventListener('change', function () {
+      $('importModeHint').textContent = $('importMode').value === 'new'
+        ? '新表中填了的状态、发布链接、数据会覆盖后台手工改过的值；新表留空的字段仍沿用后台补过的内容'
+        : '沿用旧规则：后台手工改过的字段优先，新 Excel 的同名内容不会覆盖它们';
+    });
     var dz = $('dropZone');
     ['dragenter', 'dragover'].forEach(function (ev) {
       dz.addEventListener(ev, function (e) { e.preventDefault(); dz.classList.add('drag'); });

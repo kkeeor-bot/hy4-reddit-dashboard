@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN" data-build="ca9f00b1">
+<html lang="zh-CN" data-build="00a7b361">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -28,10 +28,10 @@
     setInterval(check, 60000);
   })();
   </script>
-  <link rel="stylesheet" href="assets/style.css?v=d7cdf87f57">
+  <link rel="stylesheet" href="assets/style.css?v=ce41f87ab5">
   <script src="vendor/xlsx.full.min.js?v=c9506197ca"></script>
   <script src="assets/pipeline.js?v=eb0ed29e96"></script>
-  <script src="assets/admin.js?v=1fb30f2aa5" defer></script>
+  <script src="assets/admin.js?v=6ef1d531ad" defer></script>
 </head>
 <body>
 <div class="admin-wrap">
@@ -87,6 +87,14 @@
       <div class="small">本地解析 · 沿用现有目标配置与手工校正</div>
       <input id="fileInput" type="file" accept=".xlsx,.xlsm,.xls">
     </label>
+    <div class="import-mode">
+      <label for="importMode">同名记录（标题一致）</label>
+      <select id="importMode">
+        <option value="new">以新 Excel 为准 · 覆盖</option>
+        <option value="keep">保留后台手工校正</option>
+      </select>
+      <span id="importModeHint">新表中填了的状态、发布链接、数据会覆盖后台手工改过的值；新表留空的字段仍沿用后台补过的内容</span>
+    </div>
     <div id="diffBox" class="diff-box" hidden></div>
     <div id="dataMsg" class="msg info"></div>
 
