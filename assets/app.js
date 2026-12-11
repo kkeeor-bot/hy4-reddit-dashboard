@@ -327,15 +327,13 @@
   }
 
   function renderTracker(ds) {
-    /* 附录覆盖全部被删 Post：Excel 台账 + 主表里尚未登记的自动补登条目 */
+    /* 附录覆盖全部被删 Post：Excel 台账 + 主表里尚未登记的条目自动同步 */
     var list = P.buildTrackerView(ds);
-    var autoN = list.filter(function (t) { return t.auto; }).length;
     var c = { pending: 0, reposted: 0, dropped: 0 };
     list.forEach(function (t) { c[t.repostStatus || 'pending']++; });
-    $('trackerSummary').textContent = '共 ' + list.length + ' 条' +
-      (autoN ? '（台账 ' + (list.length - autoN) + ' · 自动补登 ' + autoN + '）' : '') +
-      ' · 待补发 ' + c.pending + ' · 已补发 ' + c.reposted + ' · 不补发 ' + c.dropped;
-    if (!list.length) { $('trackerBody').innerHTML = '<tr><td colspan="8" class="empty">暂无删帖记录</td></tr>'; return; }
+    $('trackerSummary').textContent = '共 ' + list.length + ' 条 · 待补发 ' + c.pending +
+      ' · 已补发 ' + c.reposted + ' · 不补发 ' + c.dropped;
+    if (!list.length) { $('trackerBody').innerHTML = '<tr><td colspan="7" class="empty">暂无删帖记录</td></tr>'; return; }
     $('trackerBody').innerHTML = list.map(function (t) {
       var prod = (P.PRODUCTS.filter(function (p) { return p.id === t.productId; })[0] || { name: t.productRaw });
       var st = t.repostStatus || 'pending';
@@ -350,7 +348,6 @@
       var newTitle = String(t.repostTitle || '').trim();
       var newTitleHtml = newTitle ? '<div class="tracker-new-title">↳ 补发改为 ' + esc(newTitle) + '</div>' : '';
       return '<tr>' +
-        '<td class="left" style="font-size:11.5px;color:var(--text-2)">' + esc(t.batch || (t.auto ? '自动补登' : '—')) + '</td>' +
         '<td class="left"><span class="prod-cell"><span class="dot" style="background:' + (prod.color || '#94a3b8') + '"></span>' + esc(prod.name) + '</span></td>' +
         '<td class="left title-cell">' + esc(t.title || '—') + newTitleHtml + '</td>' +
         '<td class="left" style="font-size:11.5px">' + esc(t.subreddit || '—') + '</td>' +
