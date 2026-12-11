@@ -910,11 +910,20 @@
   function repostStatusOf(t) { return t.repostStatus || 'pending'; }
   function renderRepostTable() {
     if (!state.ds) return;
+    /* Excel's "删帖补发" sheet is a manual log and can lag behind the Posts
+     * sheet. Materialise any unlogged deleted Post into deletedTracker so it
+     * shows up here and can be edited/published like a normal tracker row.
+     * buildTrackerView is idempotent, so repeated renders never duplicate rows.
+     * Called from enterWorkspace BEFORE state.baseline is captured: these
+     * auto-filled rows are not treated as unsaved user edits. */
+    state.ds.deletedTracker = P.buildTrackerView(state.ds);
     var list = state.ds.deletedTracker || [];
+    var autoN = list.filter(function (t) { return t.auto; }).length;
     var c = { pending: 0, reposted: 0, dropped: 0 };
     list.forEach(function (t) { c[repostStatusOf(t)]++; });
-    $('repostSummary').textContent = '共 ' + list.length + ' 条 · 待补发 ' + c.pending +
-      ' · 已补发 ' + c.reposted + ' · 不补发 ' + c.dropped;
+    $('repostSummary').textContent = '共 ' + list.length + ' 条' +
+      (autoN ? '（台账 ' + (list.length - autoN) + ' · 自动补登 ' + autoN + '）' : '') +
+      ' · 待补发 ' + c.pending + ' · 已补发 ' + c.reposted + ' · 不补发 ' + c.dropped;
     if (!list.length) {
       $('repostBody').innerHTML = '<tr><td colspan="8" class="empty">暂无删帖记录，可点「＋ 补记一条」补登</td></tr>';
       return;
@@ -924,7 +933,7 @@
       var first = manual
         ? '<input class="cell-input rp-input" data-tid="' + i + '" data-f="title" placeholder="原被删帖标题" value="' + esc(t.title || '') + '">' +
           '<input class="cell-input rp-input" data-tid="' + i + '" data-f="batch" placeholder="批次（可留空）" value="' + esc(t.batch || '') + '">'
-        : '<div>' + esc(t.title || '—') + '</div><div class="dim">' + esc(t.batch || '—') + '</div>';
+        : '<div>' + esc(t.title || '—') + '</div><div class="dim">' + esc(t.batch || (t.auto ? '自动补登' : '—')) + '</div>';
       var prod = manual
         ? selectHtml('productId', t.productId || '', [['', '—']].concat(PRODUCT_OPTS))
             .replace('data-field="productId"', 'data-tid="' + i + '" data-f="productId"')
@@ -932,7 +941,7 @@
       var date = manual
         ? '<input class="cell-input rp-input" data-tid="' + i + '" data-f="publishDate" placeholder="YYYY-MM-DD" value="' + esc(t.publishDate || '') + '">'
         : esc(t.publishDate || '—');
-      return '<tr class="' + (manual ? 'is-new ' : '') + 'rp-' + st + '">' +
+      return '<tr class="' + (manual ? 'is-new ' : '') + (t.auto ? 'is-auto ' : '') + 'rp-' + st + '">' +
         '<td class="left">' + first + '</td>' +
         '<td class="left">' + prod + '</td>' +
         '<td>' + date + '</td>' +
@@ -956,7 +965,7 @@
     t[f] = el.value;
     if (f === 'repostStatus') {
       var tr = el.closest('tr');
-      if (tr) tr.className = (t.manual ? 'is-new ' : '') + 'rp-' + el.value;
+      if (tr) tr.className = (t.manual ? 'is-new ' : '') + (t.auto ? 'is-auto ' : '') + 'rp-' + el.value;
       msg('repostMsg', el.value === 'reposted'
         ? '已标为「已补发」：标题改过就填「补发后标题」，再填补发链接或新记录号；新帖在「逐条校准」另记一条「已发布」。'
         : el.value === 'dropped'
@@ -969,10 +978,12 @@
     } else {
       msg('repostMsg', '✓ 已记录，发布后生效。', 'ok');
     }
-    var cc = { pending: 0, reposted: 0, dropped: 0 };
-    (state.ds.deletedTracker || []).forEach(function (x) { cc[repostStatusOf(x)]++; });
-    $('repostSummary').textContent = '共 ' + (state.ds.deletedTracker || []).length + ' 条 · 待补发 ' +
-      cc.pending + ' · 已补发 ' + cc.reposted + ' · 不补发 ' + cc.dropped;
+    var cc = { pending: 0, reposted: 0, dropped: 0 }, rr = state.ds.deletedTracker || [];
+    rr.forEach(function (x) { cc[repostStatusOf(x)]++; });
+    var rrAuto = rr.filter(function (x) { return x.auto; }).length;
+    $('repostSummary').textContent = '共 ' + rr.length + ' 条' +
+      (rrAuto ? '（台账 ' + (rr.length - rrAuto) + ' · 自动补登 ' + rrAuto + '）' : '') +
+      ' · 待补发 ' + cc.pending + ' · 已补发 ' + cc.reposted + ' · 不补发 ' + cc.dropped;
     preview(); afterChange();
   }
   function addRepost() {

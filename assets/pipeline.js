@@ -444,8 +444,55 @@
     };
   }
 
+  /* ---------------- deleted / repost tracker view ----------------
+   * The Excel "删帖补发" sheet is a manually maintained log, so it can lag
+   * behind the Posts sheet: a post marked 已被删 in the main table is not
+   * necessarily logged there yet. Build the complete appendix by appending
+   * those unlogged deleted Posts (Post only - Comment has no repost flow).
+   * Matching: normalised published link first, then normalised title.
+   * Pure function: never mutates ds. */
+  function trackerNorm(s) {
+    return String(s || '').toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5]/g, '').slice(0, 70);
+  }
+  function trackerUrlKey(s) {
+    return String(s || '').replace(/[?#].*$/, '').replace(/\/+$/, '').toLowerCase();
+  }
+  function buildTrackerView(ds) {
+    var list = JSON.parse(JSON.stringify(ds.deletedTracker || []));
+    var byUrl = {}, byTitle = {};
+    list.forEach(function (t) {
+      var uk = trackerUrlKey(t.url), tk = trackerNorm(t.title);
+      if (uk) byUrl[uk] = 1;
+      if (tk) byTitle[tk] = 1;
+    });
+    var autoCount = 0;
+    (ds.records || []).forEach(function (r) {
+      if (r.contentType !== 'post' || r.retention !== 'deleted') return;
+      var url = (r.urls && r.urls.content) || '';
+      var uk = trackerUrlKey(url), tk = trackerNorm(r.title);
+      if ((uk && byUrl[uk]) || (tk && byTitle[tk])) return;
+      if (uk) byUrl[uk] = 1;
+      if (tk) byTitle[tk] = 1;
+      var m = r.metrics || {};
+      list.push({
+        auto: true, snapshot: '', group: '', batch: '',
+        title: r.title || '', productId: r.productId || '', productRaw: r.productRaw || '',
+        subreddit: r.subreddit || '', publishDate: r.publishDate || '', url: url,
+        metrics: {
+          upvotes: m.upvotes === undefined ? null : m.upvotes,
+          commentsReceived: m.commentsReceived === undefined ? null : m.commentsReceived,
+          impressions: m.impressions === undefined ? null : m.impressions
+        },
+        retention: 'deleted', repostStatus: 'pending', repostTitle: '', repostRef: '', note: ''
+      });
+      autoCount++;
+    });
+    return list;
+  }
+
   /* ---------------- aggregation ---------------- */
   function aggregate(ds) {
+    var tracker = buildTrackerView(ds);
     var kpiByProduct = {};
     (ds.kpi && ds.kpi.byProduct || []).forEach(function (k) { kpiByProduct[k.productId] = k; });
     var pub = ds.records.filter(function (r) { return r.status === 'published'; });
@@ -524,9 +571,10 @@
       impressionsAll: sum('impressionsAll'),
       upvotes: sum('upvotes'), upvotesRetained: sum('upvotesRetained'),
       commentsReceived: sum('commentsReceived'),
-      trackerPending: (ds.deletedTracker || []).filter(function (t) { return (t.repostStatus || 'pending') === 'pending'; }).length,
-      trackerReposted: (ds.deletedTracker || []).filter(function (t) { return t.repostStatus === 'reposted'; }).length,
-      trackerDropped: (ds.deletedTracker || []).filter(function (t) { return t.repostStatus === 'dropped'; }).length
+      trackerPending: tracker.filter(function (t) { return (t.repostStatus || 'pending') === 'pending'; }).length,
+      trackerReposted: tracker.filter(function (t) { return t.repostStatus === 'reposted'; }).length,
+      trackerDropped: tracker.filter(function (t) { return t.repostStatus === 'dropped'; }).length,
+      trackerAuto: tracker.filter(function (t) { return t.auto; }).length
     };
     totals.published = totals.posts + totals.comments;
     totals.targetTotal = (totals.targetPosts || 0) + (totals.targetComments || 0);
@@ -696,6 +744,7 @@
     FEATURED_PRODUCTS: FEATURED_PRODUCTS,
     parseWorkbook: parseWorkbook,
     aggregate: aggregate,
+    buildTrackerView: buildTrackerView,
     encryptJSON: encryptJSON,
     encryptWithKeyBytes: encryptWithKeyBytes,
     unlock: unlock,

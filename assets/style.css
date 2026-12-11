@@ -663,6 +663,7 @@ details.advanced .field { margin-top: 12px; }
 .repost-scroll tbody td { padding: 6px 7px; border-bottom: 1px solid #f0f2f6; vertical-align: middle; }
 .repost-scroll tbody tr.rp-reposted { background: #f2fbf6; }
 .repost-scroll tbody tr.rp-dropped { opacity: .66; }
+.repost-scroll tbody tr.is-auto td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .repost-scroll td:first-child { min-width: 235px; }
 .repost-scroll td:nth-child(5), .repost-scroll td:nth-child(6), .repost-scroll td:nth-child(7) { min-width: 190px; }
 .repost-scroll .cell-input { border-color: var(--border); background: #fff; margin: 1px 0; }
