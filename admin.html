@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN" data-build="f7738fcd">
+<html lang="zh-CN" data-build="f34ec11d">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -30,8 +30,8 @@
   </script>
   <link rel="stylesheet" href="assets/style.css?v=03a330a4ca">
   <script src="vendor/xlsx.full.min.js?v=c9506197ca"></script>
-  <script src="assets/pipeline.js?v=55c8a0560d"></script>
-  <script src="assets/admin.js?v=2e6eccd04e" defer></script>
+  <script src="assets/pipeline.js?v=562b9ed4ec"></script>
+  <script src="assets/admin.js?v=789d919244" defer></script>
 </head>
 <body>
 <div class="admin-wrap">
@@ -190,7 +190,7 @@
   <div class="admin-card" id="stepRepost" hidden>
     <details id="repostDetails">
       <summary>删帖补发 <span class="sum-note" id="repostSummary"></span></summary>
-      <div class="repost-hint">被删的帖子留在这里标状态；补发成功的新帖在「逐条校准」里另记一条，满 7 天后改成「已留存7天」才计入 KPI。<b>补发时标题 / 内容改了也没关系</b>：原帖标题保持原样不动，在「补发后标题」里填写新标题并用链接或记录号指向新帖即可。删掉的 Post 都会同步到这里，照常改状态即可。原记录已删掉的，用「＋ 补记一条」直接补登。<b>点「原日期」表头可切换升序 / 降序</b>，没有日期的条目始终排在最后。</div>
+      <div class="repost-hint">被删的帖子留在这里标状态；补发成功的新帖在「逐条校准」里另记一条，满 7 天后改成「已留存7天」才计入 KPI。<b>补发时标题 / 内容改了也没关系</b>：原帖标题保持原样不动，在「补发后标题」里填写新标题并用链接或记录号指向新帖即可。删掉的 Post 都会同步到这里，主表里的日期 / 产品 / 曝光变了这里自动跟着更新，已填的补发信息不会被覆盖。原记录已删掉的，用「＋ 补记一条」直接补登。<b>点「原日期」表头可切换升序 / 降序</b>，没有日期的条目始终排在最后。</div>
       <div class="edit-scroll repost-scroll">
         <table>
           <thead><tr>

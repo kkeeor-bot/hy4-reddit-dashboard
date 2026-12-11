@@ -80,6 +80,8 @@ Excel 里「已审核待发布」的记录通常还没有 Reddit 链接。把该
 - 这些是工作台专属字段（Excel 无对应列）。`mergeTracker()` 在每次导入时用 `trackerKey` 匹配并保留 `repostStatus` / `repostTitle` / `repostRef` / `note` / `manual`，**导入不会把已补发打回待补发，也不会丢掉补发后标题**；`manual` 条目也不会被新表清掉。
 - 前台附录 `renderTracker` 按状态显示徽标、备注、补发指向与补发后标题，`trackerSummary` 显示三态计数；`aggregate` 输出 `trackerPending` / `trackerReposted` / `trackerDropped` / `trackerAuto`（仅内部统计，页面不展示来源）。
 - 后台补发表按日期排序只改显示顺序：`sortedRepostRows()` 返回带原始索引的行，行 `data-tid` / `data-row-tid` 始终指向 `deletedTracker` 的真实下标，排序后编辑、改状态、删补记都不会写错条目；缺日期的行在升 / 降序下都排最后。
+- **附录字段跟随主表**：`buildTrackerView(ds)` 除了补登未登记的被删 Post，还对已匹配台账条目（按规范化链接 → 标题）刷新 `title` / `productId` / `productRaw` / `subreddit` / `publishDate` / `url` / `metrics` / `retention`，避免旧快照里发布日期为空、曝光滞后；`snapshot` / `group` / `batch` 与 `repostStatus` / `repostTitle` / `repostRef` / `note` / `manual` 一律保留，`manual` 条目不刷新。纯函数、幂等，主表不再是「已被删」时条目保留为历史追踪、不再自动新增。
+- 刷新会改变台账的 url / 日期，`mergeTracker()` 因此增加规范化标题兜底匹配（`trackerTitleKey`），防止导入 Excel 时 `repostStatus` 等后台字段因精确键变化而丢失。
 
 ### 只导最近几天的局部表（默认）
 

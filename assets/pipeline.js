@@ -457,35 +457,56 @@
   function trackerUrlKey(s) {
     return String(s || '').replace(/[?#].*$/, '').replace(/\/+$/, '').toLowerCase();
   }
+  /* The tracker is a log, not a second copy of the Posts sheet. Fields mirrored
+   * from a matching Post record are refreshed on every render so an earlier
+   * snapshot can never go stale (e.g. a publishDate filled in later). Excel
+   * log columns (snapshot / group / batch) and workbench-only fields
+   * (repostStatus / repostTitle / repostRef / note / manual) are never touched. */
+  var TRACKER_FROM_RECORD = ['title', 'productId', 'productRaw', 'subreddit', 'publishDate', 'retention'];
+  function trackerMetrics(m) {
+    m = m || {};
+    return {
+      upvotes: m.upvotes === undefined ? null : m.upvotes,
+      commentsReceived: m.commentsReceived === undefined ? null : m.commentsReceived,
+      impressions: m.impressions === undefined ? null : m.impressions
+    };
+  }
+  function trackerFromRecord(r) {
+    return {
+      auto: true, snapshot: '', group: '', batch: '',
+      title: r.title || '', productId: r.productId || '', productRaw: r.productRaw || '',
+      subreddit: r.subreddit || '', publishDate: r.publishDate || '',
+      url: (r.urls && r.urls.content) || '',
+      metrics: trackerMetrics(r.metrics),
+      retention: 'deleted', repostStatus: 'pending', repostTitle: '', repostRef: '', note: ''
+    };
+  }
   function buildTrackerView(ds) {
     var list = JSON.parse(JSON.stringify(ds.deletedTracker || []));
     var byUrl = {}, byTitle = {};
-    list.forEach(function (t) {
+    list.forEach(function (t, i) {
       var uk = trackerUrlKey(t.url), tk = trackerNorm(t.title);
-      if (uk) byUrl[uk] = 1;
-      if (tk) byTitle[tk] = 1;
+      if (uk && byUrl[uk] === undefined) byUrl[uk] = i;
+      if (tk && byTitle[tk] === undefined) byTitle[tk] = i;
     });
-    var autoCount = 0;
     (ds.records || []).forEach(function (r) {
       if (r.contentType !== 'post' || r.retention !== 'deleted') return;
       var url = (r.urls && r.urls.content) || '';
       var uk = trackerUrlKey(url), tk = trackerNorm(r.title);
-      if ((uk && byUrl[uk]) || (tk && byTitle[tk])) return;
-      if (uk) byUrl[uk] = 1;
-      if (tk) byTitle[tk] = 1;
-      var m = r.metrics || {};
-      list.push({
-        auto: true, snapshot: '', group: '', batch: '',
-        title: r.title || '', productId: r.productId || '', productRaw: r.productRaw || '',
-        subreddit: r.subreddit || '', publishDate: r.publishDate || '', url: url,
-        metrics: {
-          upvotes: m.upvotes === undefined ? null : m.upvotes,
-          commentsReceived: m.commentsReceived === undefined ? null : m.commentsReceived,
-          impressions: m.impressions === undefined ? null : m.impressions
-        },
-        retention: 'deleted', repostStatus: 'pending', repostTitle: '', repostRef: '', note: ''
-      });
-      autoCount++;
+      var i = (uk && byUrl[uk] !== undefined) ? byUrl[uk] :
+        (tk && byTitle[tk] !== undefined ? byTitle[tk] : undefined);
+      if (i !== undefined) {
+        var t = list[i];
+        if (!t.manual) {
+          TRACKER_FROM_RECORD.forEach(function (f) { t[f] = r[f] === undefined ? '' : r[f]; });
+          if (url) t.url = url;   /* never wipe a logged link when the Post has none */
+          t.metrics = trackerMetrics(r.metrics);
+        }
+        return;
+      }
+      if (uk) byUrl[uk] = list.length;
+      if (tk) byTitle[tk] = list.length;
+      list.push(trackerFromRecord(r));
     });
     return list;
   }

@@ -700,19 +700,34 @@
   /* Repost status / ref / note are workbench-only fields (Excel has no such
    * columns). Never let a fresh import reset an already recorded repost. */
   var TRACKER_KEEP = ['repostStatus', 'repostTitle', 'repostRef', 'note', 'manual', 'manualId'];
+  function trackerTitleKey(t) {
+    return String(t.title || '').toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5]/g, '').slice(0, 70);
+  }
   function mergeTracker(oldT, newT) {
     var list = JSON.parse(JSON.stringify(oldT || []));
     if (!newT || !newT.length) return list;
-    var map = {};
-    list.forEach(function (t) { map[trackerKey(t)] = t; });
+    var map = {}, byTitle = {};
+    list.forEach(function (t) {
+      map[trackerKey(t)] = t;
+      var tk = trackerTitleKey(t);
+      if (tk && byTitle[tk] === undefined) byTitle[tk] = t;
+    });
     newT.forEach(function (t) {
-      var k = trackerKey(t), copy = JSON.parse(JSON.stringify(t));
-      if (map[k]) {
+      var k = trackerKey(t), tk = trackerTitleKey(t), copy = JSON.parse(JSON.stringify(t));
+      /* buildTrackerView may have refreshed url / publishDate from the Posts
+       * sheet, so the exact key can differ: fall back to normalised title. */
+      var old = map[k] || (tk ? byTitle[tk] : null);
+      if (old) {
         TRACKER_KEEP.forEach(function (f) {
-          if (map[k][f] !== undefined && map[k][f] !== null && map[k][f] !== '') copy[f] = map[k][f];
+          if (old[f] !== undefined && old[f] !== null && old[f] !== '') copy[f] = old[f];
         });
-        list[list.indexOf(map[k])] = copy; map[k] = copy;
-      } else { list.push(copy); map[k] = copy; }
+        list[list.indexOf(old)] = copy;
+        map[k] = copy;
+        if (tk) byTitle[tk] = copy;
+      } else {
+        list.push(copy); map[k] = copy;
+        if (tk) byTitle[tk] = copy;
+      }
     });
     return list;
   }
