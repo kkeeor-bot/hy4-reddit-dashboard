@@ -18,7 +18,8 @@
     baseline: '', keyById: {}, originals: {},
     selected: {}, expanded: {}, editLimit: 9999,
     draftPending: null, saveTimer: null, credTimer: null,
-    lastFile: null, lastImport: null, importBaseline: null, lastParse: null
+    lastFile: null, lastImport: null, importBaseline: null, lastParse: null,
+    repostSort: (function () { try { return localStorage.getItem('hy4_admin_rpsort_v1') === 'desc' ? 'desc' : 'asc'; } catch (e) { return 'asc'; } })()
   };
   var $ = function (id) { return document.getElementById(id); };
   function updateScopeHint() {
@@ -908,6 +909,32 @@
   var REPOST_OPTS = [['pending', '待补发'], ['reposted', '已补发'], ['dropped', '不补发']];
   var REPOST_TEXT = { pending: '待补发', reposted: '已补发', dropped: '不补发' };
   function repostStatusOf(t) { return t.repostStatus || 'pending'; }
+  function repostDateKey(t) {
+    var d = String(t.publishDate || '').trim();
+    var m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(d);
+    if (!m) return '';
+    return m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2);
+  }
+  function updateRepostSortUi() {
+    var th = $('rpDateTh'), arrow = $('rpSortArrow');
+    if (!th || !arrow) return;
+    var asc = state.repostSort === 'asc';
+    arrow.textContent = asc ? '↑' : '↓';
+    th.title = asc ? '当前：原日期升序（旧 → 新）· 点击改降序' : '当前：原日期降序（新 → 旧）· 点击改升序';
+  }
+  /* Only the display order changes: each row keeps its original deletedTracker
+   * index in data-tid, so edits and deletions still hit the right entry. */
+  function sortedRepostRows(list) {
+    var dir = state.repostSort === 'desc' ? -1 : 1;
+    return list.map(function (t, i) { return { t: t, i: i }; }).sort(function (a, b) {
+      var da = repostDateKey(a.t), db = repostDateKey(b.t);
+      if (!da && !db) return a.i - b.i;
+      if (!da) return 1;            /* undated rows always last, either direction */
+      if (!db) return -1;
+      if (da === db) return a.i - b.i;
+      return (da < db ? -1 : 1) * dir;
+    });
+  }
   function renderRepostTable() {
     if (!state.ds) return;
     /* Excel's "删帖补发" sheet is a manual log and can lag behind the Posts
@@ -917,6 +944,7 @@
      * Called from enterWorkspace BEFORE state.baseline is captured: these
      * auto-filled rows are not treated as unsaved user edits. */
     state.ds.deletedTracker = P.buildTrackerView(state.ds);
+    updateRepostSortUi();
     var list = state.ds.deletedTracker || [];
     var c = { pending: 0, reposted: 0, dropped: 0 };
     list.forEach(function (t) { c[repostStatusOf(t)]++; });
@@ -926,7 +954,8 @@
       $('repostBody').innerHTML = '<tr><td colspan="8" class="empty">暂无删帖记录，可点「＋ 补记一条」补登</td></tr>';
       return;
     }
-    $('repostBody').innerHTML = list.map(function (t, i) {
+    $('repostBody').innerHTML = sortedRepostRows(list).map(function (row) {
+      var t = row.t, i = row.i;
       var st = repostStatusOf(t), manual = !!t.manual;
       var first = manual
         ? '<input class="cell-input rp-input" data-tid="' + i + '" data-f="title" placeholder="原被删帖标题" value="' + esc(t.title || '') + '">' +
@@ -939,7 +968,7 @@
       var date = manual
         ? '<input class="cell-input rp-input" data-tid="' + i + '" data-f="publishDate" placeholder="YYYY-MM-DD" value="' + esc(t.publishDate || '') + '">'
         : esc(t.publishDate || '—');
-      return '<tr class="' + (manual ? 'is-new ' : '') + 'rp-' + st + '">' +
+      return '<tr data-row-tid="' + i + '" class="' + (manual ? 'is-new ' : '') + 'rp-' + st + '">' +
         '<td class="left">' + first + '</td>' +
         '<td class="left">' + prod + '</td>' +
         '<td>' + date + '</td>' +
@@ -994,7 +1023,8 @@
     });
     $('repostDetails').open = true;
     renderRepostTable(); preview(); afterChange();
-    var inputs = $('repostBody').querySelectorAll('tr:last-child input[data-f="title"]');
+    var newIdx = state.ds.deletedTracker.length - 1;
+    var inputs = $('repostBody').querySelectorAll('tr[data-row-tid="' + newIdx + '"] input[data-f="title"]');
     if (inputs.length) inputs[0].focus();
     msg('repostMsg', '✓ 已补记一条空白删帖记录，填好标题 / 日期 / 状态即可；原记录删掉了也能补登。', 'ok');
   }
@@ -1635,6 +1665,14 @@
       $('pasteBox').hidden = true;
       Array.prototype.forEach.call(document.querySelectorAll('#editBody .row-sel'), function (b) { b.checked = false; });
       updateBulk();
+    });
+    $('rpDateTh').addEventListener('click', function () {
+      state.repostSort = state.repostSort === 'asc' ? 'desc' : 'asc';
+      try { localStorage.setItem('hy4_admin_rpsort_v1', state.repostSort); } catch (e) { /* private mode */ }
+      renderRepostTable();
+      msg('repostMsg', state.repostSort === 'asc'
+        ? '已按原日期升序排列（旧 → 新），无日期的排在最后。'
+        : '已按原日期降序排列（新 → 旧），无日期的排在最后。', 'info');
     });
     $('repostBody').addEventListener('change', onRepostChange);
     $('repostBody').addEventListener('click', function (e) {

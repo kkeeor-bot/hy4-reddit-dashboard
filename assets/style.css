@@ -660,6 +660,9 @@ details.advanced .field { margin-top: 12px; }
 .repost-scroll { max-height: 400px; }
 .repost-scroll table { min-width: 1280px; }
 .repost-scroll thead th { position: sticky; top: 0; z-index: 2; background: #f4f7fc; }
+.repost-scroll thead th.rp-date-th { white-space: nowrap; }
+.repost-scroll thead th.rp-date-th:hover { background: #eef3ff; color: var(--accent); }
+.repost-scroll thead th.rp-date-th.sort-active { background: #eaf1ff; color: var(--accent); }
 .repost-scroll tbody td { padding: 6px 7px; border-bottom: 1px solid #f0f2f6; vertical-align: middle; }
 .repost-scroll tbody tr.rp-reposted { background: #f2fbf6; }
 .repost-scroll tbody tr.rp-dropped { opacity: .66; }
