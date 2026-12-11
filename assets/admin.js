@@ -961,6 +961,8 @@
         : el.value === 'dropped'
           ? '已标为「不补发」：这条不再等待补发，也不会计入 KPI。'
           : '已标回「待补发」。', 'info');
+    } else if (f === 'repostRef' && repostStatusOf(t) === 'reposted') {
+      msg('repostMsg', '✓ 已记录补发指向。补发的新帖请在「逐条校准」里另记一条，满 7 天后再改成「已留存7天」。', 'ok');
     } else {
       msg('repostMsg', '✓ 已记录，发布后生效。', 'ok');
     }
