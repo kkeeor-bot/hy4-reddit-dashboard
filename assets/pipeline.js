@@ -417,9 +417,9 @@
             impressions: num(cell(ts, dr, 14))
           },
           retention: retentionOf(cell(ts, dr, 15)),
-          /* Excel has no repost columns: status/ref/note are maintained in the
-           * admin workbench and preserved by mergeTracker() on every import. */
-          repostStatus: 'pending'
+          /* Excel has no repost columns: status/new-title/ref/note are maintained
+           * in the admin workbench and preserved by mergeTracker() on import. */
+          repostStatus: 'pending', repostTitle: ''
         });
       }
     }

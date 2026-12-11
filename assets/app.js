@@ -344,10 +344,12 @@
         ? ' · ' + extLink(ref, '补发')
         : ' · 补发 <b>' + esc(ref) + '</b>') : '';
       var noteHtml = t.note ? '<div class="dim" style="margin-top:3px">' + esc(t.note) + '</div>' : '';
+      var newTitle = String(t.repostTitle || '').trim();
+      var newTitleHtml = newTitle ? '<div class="tracker-new-title">↳ 补发改为 ' + esc(newTitle) + '</div>' : '';
       return '<tr>' +
         '<td class="left" style="font-size:11.5px;color:var(--text-2)">' + esc(t.batch || '—') + '</td>' +
         '<td class="left"><span class="prod-cell"><span class="dot" style="background:' + (prod.color || '#94a3b8') + '"></span>' + esc(prod.name) + '</span></td>' +
-        '<td class="left title-cell">' + esc(t.title || '—') + '</td>' +
+        '<td class="left title-cell">' + esc(t.title || '—') + newTitleHtml + '</td>' +
         '<td class="left" style="font-size:11.5px">' + esc(t.subreddit || '—') + '</td>' +
         '<td>' + shortDate(t.publishDate) + '</td>' +
         '<td>' + (t.metrics && t.metrics.impressions ? fmt(t.metrics.impressions) : '<span class="num-dim">—</span>') + '</td>' +

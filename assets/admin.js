@@ -698,7 +698,7 @@
   }
   /* Repost status / ref / note are workbench-only fields (Excel has no such
    * columns). Never let a fresh import reset an already recorded repost. */
-  var TRACKER_KEEP = ['repostStatus', 'repostRef', 'note', 'manual', 'manualId'];
+  var TRACKER_KEEP = ['repostStatus', 'repostTitle', 'repostRef', 'note', 'manual', 'manualId'];
   function mergeTracker(oldT, newT) {
     var list = JSON.parse(JSON.stringify(oldT || []));
     if (!newT || !newT.length) return list;
@@ -916,7 +916,7 @@
     $('repostSummary').textContent = '共 ' + list.length + ' 条 · 待补发 ' + c.pending +
       ' · 已补发 ' + c.reposted + ' · 不补发 ' + c.dropped;
     if (!list.length) {
-      $('repostBody').innerHTML = '<tr><td colspan="7" class="empty">暂无删帖记录，可点「＋ 补记一条」补登</td></tr>';
+      $('repostBody').innerHTML = '<tr><td colspan="8" class="empty">暂无删帖记录，可点「＋ 补记一条」补登</td></tr>';
       return;
     }
     $('repostBody').innerHTML = list.map(function (t, i) {
@@ -939,6 +939,7 @@
         '<td><select class="rp-select" data-tid="' + i + '" data-f="repostStatus">' +
           REPOST_OPTS.map(function (o) { return '<option value="' + o[0] + '"' + (st === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') +
         '</select></td>' +
+        '<td><input class="cell-input rp-input" data-tid="' + i + '" data-f="repostTitle" placeholder="补发后的新标题（标题变了才填）" value="' + esc(t.repostTitle || '') + '"></td>' +
         '<td><input class="cell-input rp-input" data-tid="' + i + '" data-f="repostRef" placeholder="补发链接或记录号（如 P0077）" value="' + esc(t.repostRef || '') + '"></td>' +
         '<td><input class="cell-input rp-input" data-tid="' + i + '" data-f="note" placeholder="角度调整 / 不补发原因" value="' + esc(t.note || '') + '"></td>' +
         '<td class="c-act">' + (manual ? '<button class="btn" data-rpdel="' + i + '" title="删除这条补记">×</button>' : '<span class="dim">—</span>') + '</td>' +
@@ -957,10 +958,12 @@
       var tr = el.closest('tr');
       if (tr) tr.className = (t.manual ? 'is-new ' : '') + 'rp-' + el.value;
       msg('repostMsg', el.value === 'reposted'
-        ? '已标为「已补发」：请填右侧补发链接或新记录号，并在「逐条校准」把补发的新帖记为「已发布」。'
+        ? '已标为「已补发」：标题改过就填「补发后标题」，再填补发链接或新记录号；新帖在「逐条校准」另记一条「已发布」。'
         : el.value === 'dropped'
           ? '已标为「不补发」：这条不再等待补发，也不会计入 KPI。'
           : '已标回「待补发」。', 'info');
+    } else if (f === 'repostTitle') {
+      msg('repostMsg', '✓ 已记录补发后的新标题。原帖标题保持原样，前台附录会显示「原标题 → 新标题」；补发的新帖仍要在「逐条校准」另记一条。', 'ok');
     } else if (f === 'repostRef' && repostStatusOf(t) === 'reposted') {
       msg('repostMsg', '✓ 已记录补发指向。补发的新帖请在「逐条校准」里另记一条，满 7 天后再改成「已留存7天」。', 'ok');
     } else {
@@ -980,7 +983,7 @@
       snapshot: '', group: '', batch: '', title: '', productId: '', productRaw: '',
       subreddit: '', publishDate: '', url: '',
       metrics: { upvotes: null, commentsReceived: null, impressions: null },
-      retention: 'deleted', repostStatus: 'pending', repostRef: '', note: ''
+      retention: 'deleted', repostStatus: 'pending', repostTitle: '', repostRef: '', note: ''
     });
     $('repostDetails').open = true;
     renderRepostTable(); preview(); afterChange();

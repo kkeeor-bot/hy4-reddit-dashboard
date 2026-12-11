@@ -46,7 +46,7 @@
 | 补 / 改发布链接 | 主表「发布链接」列直接粘贴（贴 `reddit.com/…` 会自动补成 `https://…`），回车或点空白处保存，右侧 ↗ 可打开核对 |
 | 一次补多条链接 | 勾选多行 → 「批量粘贴链接」→ 每行一条按选中顺序一一对应；从 Excel 连同标题复制也能自动提取链接，空行跳过该条 |
 | 看来源 / 撤销单条 | 点行首 `›` 展开：完整标题、评论的原帖链接、记录号与来源行、「还原本条」 |
-| 删帖 / 补发登记 | 「删帖补发」（折叠）：改补发状态、填补发链接 / 记录号与备注；「＋ 补记一条」可补登原记录已被删掉的情况 |
+| 删帖 / 补发登记 | 「删帖补发」（折叠）：改补发状态、填「补发后标题」/ 补发链接或记录号与备注；「＋ 补记一条」可补登原记录已被删掉的情况 |
 | 目标数字要调 | 「目标设置」（折叠）：4 个总目标输入 + 分产品小项目标 + 独立进度卡勾选，**输入即生效，无「应用」按钮** |
 | 口径 / 归类规则不对 | 改 `assets/pipeline.js`（代码层） |
 
@@ -67,16 +67,17 @@ Excel 里「已审核待发布」的记录通常还没有 Reddit 链接。把该
 
 被删的帖子**不删除记录**：主表把 `retention` 改成 `deleted`（进「已被删」过程量与留存率分母，不计入 KPI / 曝光），并在「删帖补发」卡片里选 `repostStatus`：
 
-| `repostStatus` | 含义 | `repostRef` / `note` |
+| `repostStatus` | 含义 | 要填的字段 |
 | --- | --- | --- |
 | `pending` | 待补发（有机会调整角度 / 内容重发） | 可留空 |
-| `reposted` | 已补发 | 补发新帖链接或记录号（如 `P0077`）、调整角度说明 |
-| `dropped` | 不补发 | 备注写原因 |
+| `reposted` | 已补发 | `repostTitle`（改过标题时）、`repostRef` 补发新帖链接或记录号（如 `P0077`）、`note` 调整角度说明 |
+| `dropped` | 不补发 | `note` 写原因 |
 
-- 补发成功的新帖在「逐条校准」**另起一条新记录**（新标题 / 链接 / 日期 / `published`），不覆盖原删帖记录；它自己满 7 天并改成 `retained` 后才计入 KPI 与曝光，因此**不会重复计数**。
+- **补发时标题 / 内容变了不影响统计**：两条记录不靠标题绑定，靠 `repostRef` 指向新帖；原帖标题保持原样，把新标题填进 `repostTitle`，前台附录在原标题下显示「↳ 补发改为 …」，变化轨迹一目了然。
+- 补发成功的新帖在「逐条校准」**另起一条新记录**（新标题 / 链接 / 日期 / `published`），不覆盖原删帖记录；它自己满 7 天并改成 `retained` 后才计入 KPI 与曝光，因此**不会重复计数**。主表身份键是「标题 + contentType」；只有链接不变而标题措辞改了时，`urlAliases()` 会认作同一条（差异清单标「标题有改动，按相同链接识别为同一条」）。补发是标题和链接都变，本来就该算新增，不要把新标题改回原删帖那条。
 - 原记录已被删掉时用「＋ 补记一条」补登：条目带 `manual: true` / `manualId`，存于 `deletedTracker`，不依赖 `records` 里是否还有该行。
-- 这些是工作台专属字段（Excel 无对应列）。`mergeTracker()` 在每次导入时用 `trackerKey` 匹配并保留 `repostStatus` / `repostRef` / `note` / `manual`，**导入不会把已补发打回待补发**；`manual` 条目也不会被新表清掉。
-- 前台附录 `renderTracker` 按状态显示徽标、备注与补发指向，`trackerSummary` 显示三态计数；`aggregate` 输出 `trackerPending` / `trackerReposted` / `trackerDropped`。
+- 这些是工作台专属字段（Excel 无对应列）。`mergeTracker()` 在每次导入时用 `trackerKey` 匹配并保留 `repostStatus` / `repostTitle` / `repostRef` / `note` / `manual`，**导入不会把已补发打回待补发，也不会丢掉补发后标题**；`manual` 条目也不会被新表清掉。
+- 前台附录 `renderTracker` 按状态显示徽标、备注、补发指向与补发后标题，`trackerSummary` 显示三态计数；`aggregate` 输出 `trackerPending` / `trackerReposted` / `trackerDropped`。
 
 ### 只导最近几天的局部表（默认）
 
