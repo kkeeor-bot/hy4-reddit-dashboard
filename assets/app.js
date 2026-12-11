@@ -326,9 +326,30 @@
     $(type === 'post' ? 'postRetBars' : 'commentRetBars').innerHTML = html || '<p class="panel-sub">暂无已发布记录</p>';
   }
 
+  /* Appendix order: 待补发 → 不补发 → 已补发; newest date first inside each
+   * group. Undated rows go last within their own group. Stable by view index. */
+  var TRACKER_STATUS_ORDER = { pending: 0, dropped: 1, reposted: 2 };
+  function trackerDateKey(t) {
+    var m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(String((t && t.publishDate) || '').trim());
+    return m ? m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2) : '';
+  }
+  function sortTracker(list) {
+    return list.map(function (t, i) { return { t: t, i: i }; }).sort(function (a, b) {
+      var sa = TRACKER_STATUS_ORDER[a.t.repostStatus || 'pending'],
+          sb = TRACKER_STATUS_ORDER[b.t.repostStatus || 'pending'];
+      if (sa === undefined) sa = 0;
+      if (sb === undefined) sb = 0;
+      if (sa !== sb) return sa - sb;
+      var da = trackerDateKey(a.t), db = trackerDateKey(b.t);
+      if (da === db) return a.i - b.i;
+      if (!da) return 1;
+      if (!db) return -1;
+      return da < db ? 1 : -1;
+    }).map(function (x) { return x.t; });
+  }
   function renderTracker(ds) {
     /* 附录覆盖全部被删 Post：Excel 台账 + 主表里尚未登记的条目自动同步 */
-    var list = P.buildTrackerView(ds);
+    var list = sortTracker(P.buildTrackerView(ds));
     var c = { pending: 0, reposted: 0, dropped: 0 };
     list.forEach(function (t) { c[t.repostStatus || 'pending']++; });
     $('trackerSummary').textContent = '共 ' + list.length + ' 条 · 待补发 ' + c.pending +
