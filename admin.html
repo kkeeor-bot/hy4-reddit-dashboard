@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN" data-build="d9d5bddc">
+<html lang="zh-CN" data-build="bdad5857">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -28,10 +28,10 @@
     setInterval(check, 60000);
   })();
   </script>
-  <link rel="stylesheet" href="assets/style.css?v=1fbfc17c45">
+  <link rel="stylesheet" href="assets/style.css?v=89bb2ba2aa">
   <script src="vendor/xlsx.full.min.js?v=c9506197ca"></script>
-  <script src="assets/pipeline.js?v=a1657a832d"></script>
-  <script src="assets/admin.js?v=9c8fe5cc1a" defer></script>
+  <script src="assets/pipeline.js?v=32ed07bf20"></script>
+  <script src="assets/admin.js?v=a13badbf60" defer></script>
 </head>
 <body>
 <div class="admin-wrap">
@@ -184,6 +184,28 @@
       <span class="edit-legend"><i></i> 已校正</span>
     </div>
     <div id="editMsg" class="msg info"></div>
+  </div>
+
+  <!-- deleted / repost tracker -->
+  <div class="admin-card" id="stepRepost" hidden>
+    <details id="repostDetails">
+      <summary>删帖补发 <span class="sum-note" id="repostSummary"></span></summary>
+      <div class="repost-hint">被删的帖子留在这里标状态；补发成功的新帖在「逐条校准」里另记一条，满 7 天后改成「已留存7天」才计入 KPI。原记录已删掉的，用「＋ 补记一条」直接补登。</div>
+      <div class="edit-scroll repost-scroll">
+        <table>
+          <thead><tr>
+            <th class="left">批次 / 标题</th><th class="left">产品</th><th>原日期</th>
+            <th class="left">补发状态</th><th class="left">补发链接 / 记录号</th>
+            <th class="left">备注</th><th class="c-act"></th>
+          </tr></thead>
+          <tbody id="repostBody"></tbody>
+        </table>
+      </div>
+      <div class="btn-row">
+        <button id="repostAdd" class="btn">＋ 补记一条</button>
+        <span id="repostMsg" class="msg info"></span>
+      </div>
+    </details>
   </div>
 
   <!-- settings -->

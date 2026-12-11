@@ -417,6 +417,8 @@
             impressions: num(cell(ts, dr, 14))
           },
           retention: retentionOf(cell(ts, dr, 15)),
+          /* Excel has no repost columns: status/ref/note are maintained in the
+           * admin workbench and preserved by mergeTracker() on every import. */
           repostStatus: 'pending'
         });
       }
@@ -522,7 +524,9 @@
       impressionsAll: sum('impressionsAll'),
       upvotes: sum('upvotes'), upvotesRetained: sum('upvotesRetained'),
       commentsReceived: sum('commentsReceived'),
-      trackerPending: (ds.deletedTracker || []).filter(function (t) { return t.repostStatus === 'pending'; }).length
+      trackerPending: (ds.deletedTracker || []).filter(function (t) { return (t.repostStatus || 'pending') === 'pending'; }).length,
+      trackerReposted: (ds.deletedTracker || []).filter(function (t) { return t.repostStatus === 'reposted'; }).length,
+      trackerDropped: (ds.deletedTracker || []).filter(function (t) { return t.repostStatus === 'dropped'; }).length
     };
     totals.published = totals.posts + totals.comments;
     totals.targetTotal = (totals.targetPosts || 0) + (totals.targetComments || 0);

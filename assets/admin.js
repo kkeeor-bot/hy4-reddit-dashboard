@@ -249,6 +249,7 @@
     $('topbar').hidden = false;
     $('step2').hidden = false;
     $('stepCorrect').hidden = false;
+    $('stepRepost').hidden = false;
     $('stepGoals').hidden = false;
     $('step3').hidden = false;
     initEditFilters();
@@ -258,6 +259,7 @@
     renderSubTargets();
     preview();
     renderEditTable();
+    renderRepostTable();
     /* Baseline is captured AFTER all render helpers run: some of them lazily
      * normalise meta.corrections, which must not look like a user edit. */
     state.baseline = stableStringify(state.ds);
@@ -333,7 +335,7 @@
     state.lastImport = null;
     $('restoreBar').hidden = true;
     buildKeyIndex(); fillKpiInputs(); renderSubTargets();
-    preview(); renderEditTable(); updateDirty(); updateSourceLabel();
+    preview(); renderEditTable(); renderRepostTable(); updateDirty(); updateSourceLabel();
     toast('草稿已恢复');
     msg('editMsg', '✓ 已恢复上次未发布的草稿，确认无误后点顶部「发布更新」。', 'ok');
   }
@@ -352,7 +354,7 @@
     state.lastImport = null; state.lastFile = null; state.lastParse = null;
     $('parseBox').hidden = true;
     buildKeyIndex(); snapshotRecords(); fillKpiInputs(); renderSubTargets();
-    preview(); renderEditTable(); updateDirty(); updateSourceLabel();
+    preview(); renderEditTable(); renderRepostTable(); updateDirty(); updateSourceLabel();
     msg('editMsg', '已恢复到线上版本，未发布的改动已清除。', 'info');
     toast('已放弃改动');
   }
@@ -604,6 +606,7 @@
     renderSubTargets();
     preview();
     renderEditTable();
+    renderRepostTable();
     updateSourceLabel();
     afterChange();
     msg('dataMsg', '✓ ' + note, 'ok');
@@ -690,8 +693,12 @@
    * records overwrite by identity key, while values the new sheet left blank
    * (e.g. impressions typed by hand in the workbench) are carried over. */
   function trackerKey(t) {
+    if (t.manualId) return 'm|' + t.manualId;
     return String(t.url || ('t|' + (t.title || '') + '|' + (t.publishDate || '') + '|' + (t.productId || '')));
   }
+  /* Repost status / ref / note are workbench-only fields (Excel has no such
+   * columns). Never let a fresh import reset an already recorded repost. */
+  var TRACKER_KEEP = ['repostStatus', 'repostRef', 'note', 'manual', 'manualId'];
   function mergeTracker(oldT, newT) {
     var list = JSON.parse(JSON.stringify(oldT || []));
     if (!newT || !newT.length) return list;
@@ -700,7 +707,9 @@
     newT.forEach(function (t) {
       var k = trackerKey(t), copy = JSON.parse(JSON.stringify(t));
       if (map[k]) {
-        copy.repostStatus = map[k].repostStatus || 'pending';
+        TRACKER_KEEP.forEach(function (f) {
+          if (map[k][f] !== undefined && map[k][f] !== null && map[k][f] !== '') copy[f] = map[k][f];
+        });
         list[list.indexOf(map[k])] = copy; map[k] = copy;
       } else { list.push(copy); map[k] = copy; }
     });
@@ -890,6 +899,99 @@
       '<b>KPI 达成：</b>发帖 <b>' + fmt(t.postRetained) + ' / ' + fmt(t.targetPosts) +
       '（' + p(t.postAchievement) + '）</b>，评论 <b>' + fmt(t.commentRetained) + ' / ' + fmt(t.targetComments) +
       '（' + p(t.commentAchievement) + '）</b>。';
+  }
+
+  /* ---------- deleted / repost tracker editor ----------
+   * A deleted post is never physically removed: it stays in the tracker with a
+   * repost status. The replacement post is a separate record in 逐条校准 and
+   * only counts toward KPI once its own 7-day retention is confirmed. */
+  var REPOST_OPTS = [['pending', '待补发'], ['reposted', '已补发'], ['dropped', '不补发']];
+  var REPOST_TEXT = { pending: '待补发', reposted: '已补发', dropped: '不补发' };
+  function repostStatusOf(t) { return t.repostStatus || 'pending'; }
+  function renderRepostTable() {
+    if (!state.ds) return;
+    var list = state.ds.deletedTracker || [];
+    var c = { pending: 0, reposted: 0, dropped: 0 };
+    list.forEach(function (t) { c[repostStatusOf(t)]++; });
+    $('repostSummary').textContent = '共 ' + list.length + ' 条 · 待补发 ' + c.pending +
+      ' · 已补发 ' + c.reposted + ' · 不补发 ' + c.dropped;
+    if (!list.length) {
+      $('repostBody').innerHTML = '<tr><td colspan="7" class="empty">暂无删帖记录，可点「＋ 补记一条」补登</td></tr>';
+      return;
+    }
+    $('repostBody').innerHTML = list.map(function (t, i) {
+      var st = repostStatusOf(t), manual = !!t.manual;
+      var first = manual
+        ? '<input class="cell-input rp-input" data-tid="' + i + '" data-f="title" placeholder="原被删帖标题" value="' + esc(t.title || '') + '">' +
+          '<input class="cell-input rp-input" data-tid="' + i + '" data-f="batch" placeholder="批次（可留空）" value="' + esc(t.batch || '') + '">'
+        : '<div>' + esc(t.title || '—') + '</div><div class="dim">' + esc(t.batch || '—') + '</div>';
+      var prod = manual
+        ? selectHtml('productId', t.productId || '', [['', '—']].concat(PRODUCT_OPTS))
+            .replace('data-field="productId"', 'data-tid="' + i + '" data-f="productId"')
+        : esc((PRODUCT_OPTS.filter(function (o) { return o[0] === t.productId; })[0] || [ '', t.productRaw || '—' ])[1]);
+      var date = manual
+        ? '<input class="cell-input rp-input" data-tid="' + i + '" data-f="publishDate" placeholder="YYYY-MM-DD" value="' + esc(t.publishDate || '') + '">'
+        : esc(t.publishDate || '—');
+      return '<tr class="' + (manual ? 'is-new ' : '') + 'rp-' + st + '">' +
+        '<td class="left">' + first + '</td>' +
+        '<td class="left">' + prod + '</td>' +
+        '<td>' + date + '</td>' +
+        '<td><select class="rp-select" data-tid="' + i + '" data-f="repostStatus">' +
+          REPOST_OPTS.map(function (o) { return '<option value="' + o[0] + '"' + (st === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') +
+        '</select></td>' +
+        '<td><input class="cell-input rp-input" data-tid="' + i + '" data-f="repostRef" placeholder="补发链接或记录号（如 P0077）" value="' + esc(t.repostRef || '') + '"></td>' +
+        '<td><input class="cell-input rp-input" data-tid="' + i + '" data-f="note" placeholder="角度调整 / 不补发原因" value="' + esc(t.note || '') + '"></td>' +
+        '<td class="c-act">' + (manual ? '<button class="btn" data-rpdel="' + i + '" title="删除这条补记">×</button>' : '<span class="dim">—</span>') + '</td>' +
+      '</tr>';
+    }).join('');
+  }
+  function onRepostChange(e) {
+    var el = e.target;
+    if (!el.dataset || el.dataset.f === undefined || el.dataset.tid === undefined) return;
+    var i = Number(el.dataset.tid);
+    var t = (state.ds && state.ds.deletedTracker || [])[i];
+    if (!t) return;
+    var f = el.dataset.f;
+    t[f] = el.value;
+    if (f === 'repostStatus') {
+      var tr = el.closest('tr');
+      if (tr) tr.className = (t.manual ? 'is-new ' : '') + 'rp-' + el.value;
+      msg('repostMsg', el.value === 'reposted'
+        ? '已标为「已补发」：请填右侧补发链接或新记录号，并在「逐条校准」把补发的新帖记为「已发布」。'
+        : el.value === 'dropped'
+          ? '已标为「不补发」：这条不再等待补发，也不会计入 KPI。'
+          : '已标回「待补发」。', 'info');
+    } else {
+      msg('repostMsg', '✓ 已记录，发布后生效。', 'ok');
+    }
+    var cc = { pending: 0, reposted: 0, dropped: 0 };
+    (state.ds.deletedTracker || []).forEach(function (x) { cc[repostStatusOf(x)]++; });
+    $('repostSummary').textContent = '共 ' + (state.ds.deletedTracker || []).length + ' 条 · 待补发 ' +
+      cc.pending + ' · 已补发 ' + cc.reposted + ' · 不补发 ' + cc.dropped;
+    preview(); afterChange();
+  }
+  function addRepost() {
+    if (!state.ds) return;
+    state.ds.deletedTracker = state.ds.deletedTracker || [];
+    state.ds.deletedTracker.push({
+      manual: true, manualId: 'm' + Date.now() + Math.floor(Math.random() * 1000),
+      snapshot: '', group: '', batch: '', title: '', productId: '', productRaw: '',
+      subreddit: '', publishDate: '', url: '',
+      metrics: { upvotes: null, commentsReceived: null, impressions: null },
+      retention: 'deleted', repostStatus: 'pending', repostRef: '', note: ''
+    });
+    $('repostDetails').open = true;
+    renderRepostTable(); preview(); afterChange();
+    var inputs = $('repostBody').querySelectorAll('tr:last-child input[data-f="title"]');
+    if (inputs.length) inputs[0].focus();
+    msg('repostMsg', '✓ 已补记一条空白删帖记录，填好标题 / 日期 / 状态即可；原记录删掉了也能补登。', 'ok');
+  }
+  function deleteRepost(i) {
+    var t = (state.ds && state.ds.deletedTracker || [])[i];
+    if (!t || !t.manual) return;
+    state.ds.deletedTracker.splice(i, 1);
+    renderRepostTable(); preview(); afterChange();
+    msg('repostMsg', '✓ 已删除这条补记。', 'ok');
   }
 
   /* ---------- record editor ---------- */
@@ -1397,7 +1499,7 @@
         state.keyBytes = null; state.saltBytes = null;
         state.unlocked = false;
         $('topbar').hidden = true; $('step2').hidden = true; $('stepCorrect').hidden = true;
-        $('stepGoals').hidden = true; $('step3').hidden = true; $('step1').hidden = false;
+        $('stepRepost').hidden = true; $('stepGoals').hidden = true; $('step3').hidden = true; $('step1').hidden = false;
         sessionStorage.removeItem(SESSION_KEY); sessionStorage.removeItem(SESSION_SALT);
         localStorage.removeItem(LS_DRAFT); localStorage.removeItem(LS_CRED);
         msg('unlockMsg', '密码已变更，请用新密码重新进入', 'err');
@@ -1407,6 +1509,7 @@
         localStorage.removeItem(LS_DRAFT);
         updateSourceLabel();
         renderEditTable();
+        renderRepostTable();
         state.baseline = stableStringify(state.ds);
         updateDirty();
       }
@@ -1521,6 +1624,12 @@
       Array.prototype.forEach.call(document.querySelectorAll('#editBody .row-sel'), function (b) { b.checked = false; });
       updateBulk();
     });
+    $('repostBody').addEventListener('change', onRepostChange);
+    $('repostBody').addEventListener('click', function (e) {
+      var b = e.target && e.target.closest ? e.target.closest('[data-rpdel]') : null;
+      if (b) deleteRepost(Number(b.getAttribute('data-rpdel')));
+    });
+    $('repostAdd').addEventListener('click', addRepost);
     $('eAddBtn').addEventListener('click', addRecord);
     $('eClearBtn').addEventListener('click', clearCorrections);
     $('eMoreBtn').addEventListener('click', function () { state.editLimit += 100; renderEditTable(); });

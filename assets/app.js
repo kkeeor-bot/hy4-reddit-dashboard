@@ -328,9 +328,22 @@
 
   function renderTracker(ds) {
     var list = ds.deletedTracker || [];
+    var c = { pending: 0, reposted: 0, dropped: 0 };
+    list.forEach(function (t) { c[t.repostStatus || 'pending']++; });
+    $('trackerSummary').textContent = '共 ' + list.length + ' 条 · 待补发 ' + c.pending +
+      ' · 已补发 ' + c.reposted + ' · 不补发 ' + c.dropped;
     if (!list.length) { $('trackerBody').innerHTML = '<tr><td colspan="8" class="empty">暂无删帖记录</td></tr>'; return; }
     $('trackerBody').innerHTML = list.map(function (t) {
       var prod = (P.PRODUCTS.filter(function (p) { return p.id === t.productId; })[0] || { name: t.productRaw });
+      var st = t.repostStatus || 'pending';
+      var badge = st === 'reposted' ? '<span class="badge reposted">已补发</span>'
+        : st === 'dropped' ? '<span class="badge review">不补发</span>'
+          : '<span class="badge deleted">已被删 · 待补发</span>';
+      var ref = String(t.repostRef || '').trim();
+      var refHtml = ref ? (/^https?:\/\//i.test(ref)
+        ? ' · ' + extLink(ref, '补发')
+        : ' · 补发 <b>' + esc(ref) + '</b>') : '';
+      var noteHtml = t.note ? '<div class="dim" style="margin-top:3px">' + esc(t.note) + '</div>' : '';
       return '<tr>' +
         '<td class="left" style="font-size:11.5px;color:var(--text-2)">' + esc(t.batch || '—') + '</td>' +
         '<td class="left"><span class="prod-cell"><span class="dot" style="background:' + (prod.color || '#94a3b8') + '"></span>' + esc(prod.name) + '</span></td>' +
@@ -338,8 +351,8 @@
         '<td class="left" style="font-size:11.5px">' + esc(t.subreddit || '—') + '</td>' +
         '<td>' + shortDate(t.publishDate) + '</td>' +
         '<td>' + (t.metrics && t.metrics.impressions ? fmt(t.metrics.impressions) : '<span class="num-dim">—</span>') + '</td>' +
-        '<td class="left"><span class="badge deleted">已被删 · 待补发</span></td>' +
-        '<td class="left">' + extLink(t.url, '原帖') + '</td>' +
+        '<td class="left">' + badge + noteHtml + '</td>' +
+        '<td class="left">' + extLink(t.url, '原帖') + refHtml + '</td>' +
       '</tr>';
     }).join('');
   }
