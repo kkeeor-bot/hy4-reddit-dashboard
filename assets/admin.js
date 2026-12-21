@@ -566,6 +566,21 @@
         '</tr>';
     }).join('');
     var more = records.length - Math.min(records.length, 8);
+    /* Show how the imported rows split across retention states. People usually
+     * count "recently published" rows, but 未满7天 is driven by the 留存状态
+     * column; a fresh row marked 已被删 lands in the deleted group instead. */
+    var rc = { retained: 0, pending: 0, deleted: 0 };
+    records.forEach(function (r) {
+      if (r.status === 'published' && rc[r.retention] !== undefined) rc[r.retention]++;
+    });
+    var maxDate = records.reduce(function (m, r) {
+      return r.publishDate && r.publishDate > m ? r.publishDate : m;
+    }, '');
+    var freshDeleted = maxDate ? records.filter(function (r) {
+      if (r.status !== 'published' || r.retention !== 'deleted' || !r.publishDate) return false;
+      var d = new Date(r.publishDate + 'T00:00:00'), end = new Date(maxDate + 'T00:00:00');
+      return isFinite(d) && isFinite(end) && (end - d) / 86400000 < 7;
+    }) : [];
     var how = diag.mode === 'flat'
       ? esc(diag.sheet || '工作表') + ' 第 ' + diag.headerRow + ' 行为表头，数据第 ' +
         diag.dataStartRow + '–' + diag.dataEndRow + ' 行 · 按列名读取（' +
@@ -584,15 +599,23 @@
             ' 行已按整行兜底识别（内容 / 链接不在预期列），请核对列顺序。</div>'
           : '') + '</div>'
       : '';
+    var retWarn = freshDeleted.length
+      ? '<div class="parse-warn">⚠ 第 ' + freshDeleted.map(function (r) { return r.source && r.source.row; }).join('、') +
+        ' 行发布日期离最新一条不到 7 天，但「' + esc(diag.columns && diag.columns.retention || '留存状态') +
+        '」列填了「已被删」：这些会计入「已被删」，不会出现在「未满 7 天」里。' +
+        '若其实没被删，把该列清空后重新导入即可。</div>'
+      : '';
     box.innerHTML =
       '<div class="parse-head">本次识别 <b>' + records.length + '</b> 条' +
-        (diag.dataRowCount ? '（数据区 ' + diag.dataRowCount + ' 行）' : '') + ' · ' + how + '</div>' +
+        (diag.dataRowCount ? '（数据区 ' + diag.dataRowCount + ' 行）' : '') + ' · ' + how +
+        '<div class="dim">按留存状态：未满 7 天 ' + rc.pending + ' · 已留存 7 天 ' + rc.retained +
+        ' · 已被删 ' + rc.deleted + '</div></div>' +
       '<div class="parse-scroll"><table class="parse-tbl"><thead><tr>' +
         '<th>行</th><th class="left">标题</th><th>类型</th><th>产品</th><th>进度</th>' +
         '<th>发布日期</th><th>留存</th><th class="left">链接</th>' +
       '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
       (more > 0 ? '<div class="dim">…另有 ' + more + ' 条，详见下方「逐条校准」</div>' : '') +
-      skipWarn +
+      skipWarn + retWarn +
       (bad.length
         ? '<div class="parse-warn">⚠ ' + bad.length + ' 条疑似识别错位（' +
           esc(bad.slice(0, 3).map(function (r) {
