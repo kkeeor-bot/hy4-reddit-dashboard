@@ -535,11 +535,17 @@
     if (!s) return '—';
     return s.replace(/^https?:\/\/(www\.)?/, '').slice(0, 30) + (s.length > 36 ? '…' : '');
   }
+  function cellSummary(cells) {
+    return (cells || []).slice(0, 6).map(function (c) {
+      return (c.col || '?') + (c.name ? '(' + c.name + ')' : '') + '=' + String(c.value || '').slice(0, 40);
+    }).join('；');
+  }
   function renderParsePreview(diag, records) {
     var box = $('parseBox');
     if (!box) return;
     if (!diag || !records || !records.length) { box.hidden = true; return; }
     var bad = suspectRecords(records);
+    var skipped = diag.skippedRows || [], recovered = diag.recoveredRows || [];
     var cols = [];
     Object.keys(diag.columns || {}).forEach(function (k) {
       var v = diag.columns[k]; if (v && cols.indexOf(v) < 0) cols.push(v);
@@ -565,13 +571,28 @@
         diag.dataStartRow + '–' + diag.dataEndRow + ' 行 · 按列名读取（' +
         esc(cols.slice(0, 6).join(' / ')) + (cols.length > 6 ? ' …' : '') + '）'
       : '原模板 Posts / Comments 分块 · ' + esc(diag.sheet || '工作表') + ' · 按分块表头读取';
+    var skipWarn = (skipped.length || recovered.length)
+      ? '<div class="parse-warn">⚠ 数据区共 ' + (diag.dataRowCount || records.length) + ' 行，本次识别 <b>' + records.length + '</b> 条。' +
+        (skipped.length
+          ? '<div>第 ' + skipped.map(function (x) { return x.row; }).join('、') + ' 行<b>未识别</b>：' +
+            '「' + esc(diag.columns && diag.columns.title || '标题') + '」和「' + esc(diag.columns && diag.columns.url || '发布链接') +
+            '」两列都读不到值；该行读到的是 ' + esc(cellSummary(skipped[0].cells)) +
+            '。请检查内容是否填错列、单元格被合并，或两格都为空。</div>'
+          : '') +
+        (recovered.length
+          ? '<div>第 ' + recovered.map(function (x) { return x.row; }).join('、') +
+            ' 行已按整行兜底识别（内容 / 链接不在预期列），请核对列顺序。</div>'
+          : '') + '</div>'
+      : '';
     box.innerHTML =
-      '<div class="parse-head">本次识别 <b>' + records.length + '</b> 条 · ' + how + '</div>' +
+      '<div class="parse-head">本次识别 <b>' + records.length + '</b> 条' +
+        (diag.dataRowCount ? '（数据区 ' + diag.dataRowCount + ' 行）' : '') + ' · ' + how + '</div>' +
       '<div class="parse-scroll"><table class="parse-tbl"><thead><tr>' +
         '<th>行</th><th class="left">标题</th><th>类型</th><th>产品</th><th>进度</th>' +
         '<th>发布日期</th><th>留存</th><th class="left">链接</th>' +
       '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
       (more > 0 ? '<div class="dim">…另有 ' + more + ' 条，详见下方「逐条校准」</div>' : '') +
+      skipWarn +
       (bad.length
         ? '<div class="parse-warn">⚠ ' + bad.length + ' 条疑似识别错位（' +
           esc(bad.slice(0, 3).map(function (r) {
@@ -582,13 +603,25 @@
   }
   function confirmParseIssues() {
     var bad = suspectRecords(state.ds && state.ds.records);
-    if (!bad.length) return true;
-    return window.confirm('⚠ 当前数据里有 ' + bad.length + ' 条疑似识别错位的记录：\n' +
-      bad.slice(0, 5).map(function (r) {
-        return '· ' + r.id + '  ' + String(r.title || '').slice(0, 30) + '（' + recordIssues(r).join('、') + '）';
-      }).join('\n') + (bad.length > 5 ? '\n· …另有 ' + (bad.length - 5) + ' 条' : '') +
-      '\n\n这通常是 Excel 表头或列顺序没被正确识别造成的。\n' +
-      '建议点「取消」，检查表格后重新导入；点「确定」仍要带着这些数据发布。');
+    var skipped = (state.lastParse && state.lastParse.diag && state.lastParse.diag.skippedRows) || [];
+    var parts = [];
+    if (skipped.length) {
+      parts.push('⚠ 本次导入有 ' + skipped.length + ' 行没被识别：第 ' +
+        skipped.slice(0, 5).map(function (x) { return x.row; }).join('、') + ' 行' +
+        (skipped.length > 5 ? ' …' : '') +
+        '（内容列与链接列都读不到值，可能是填错列、合并单元格或单元格为空）。\n' +
+        '「识别明细」里能看到该行实际读到的值，建议检查 Excel 后重新导入。');
+    }
+    if (bad.length) {
+      parts.push('⚠ 当前数据里有 ' + bad.length + ' 条疑似识别错位的记录：\n' +
+        bad.slice(0, 5).map(function (r) {
+          return '· ' + r.id + '  ' + String(r.title || '').slice(0, 30) + '（' + recordIssues(r).join('、') + '）';
+        }).join('\n') + (bad.length > 5 ? '\n· …另有 ' + (bad.length - 5) + ' 条' : '') +
+        '\n\n这通常是 Excel 表头或列顺序没被正确识别造成的。');
+    }
+    if (!parts.length) return true;
+    return window.confirm(parts.join('\n\n') +
+      '\n\n建议点「取消」，检查表格后重新导入；点「确定」仍要带着现有数据发布。');
   }
 
   /* ---------- import with diff ---------- */

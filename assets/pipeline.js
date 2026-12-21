@@ -218,14 +218,47 @@
         if (hCol[k] >= 0) colNames[k] = str(cell(sheet, flat.row, hCol[k]))
           .replace(/[\r\n\t]+/g, ' ').trim();
       });
-      var lastProd = '';
+      var lastProd = '', skippedRows = [], recoveredRows = [];
+      function probeRow(fr) {
+        var out = [];
+        for (var fc = 0; fc <= maxC; fc++) {
+          var cv = str(cell(sheet, fr, fc));
+          if (!cv) continue;
+          out.push({ col: XLSX.utils.encode_col(fc), name: str(cell(sheet, flat.row, fc)),
+            value: cv.slice(0, 90), raw: cv });
+        }
+        return out;
+      }
       for (var fx = flat.row + 1; fx <= lastRow; fx++) {
         var fProdRaw = str(cell(sheet, fx, hCol.product));
         if (fProdRaw) lastProd = fProdRaw;      // merged product cells: inherit from above
         var fProd = fProdRaw || lastProd;
         var fTitle = str(cell(sheet, fx, hCol.title));
         var fUrl = hCol.url >= 0 ? safeUrl(cell(sheet, fx, hCol.url)) : '';
-        if (!fTitle && !fUrl) continue;
+        if (!fTitle || !fUrl) {
+          /* A row whose 标题 / 链接 column is empty used to vanish silently (or
+           * lose its body). Report such rows and try to recover from other cells
+           * (content typed into a different column / merged header). */
+          var probe = probeRow(fx);
+          var gotText = '', gotUrl = fUrl;
+          if (probe.length) {
+            probe.forEach(function (p) {
+              var v = p.raw;
+              if (!gotUrl && /^https?:\/\//i.test(v)) gotUrl = safeUrl(v);
+              if (!gotText && v.length >= 15 && !/^https?:\/\//i.test(v) &&
+                  !/^\d{4}-\d{1,2}-\d{1,2}/.test(v) && !/^\d+(\.\d+)?$/.test(v) &&
+                  !/标题|内容|链接|进度|状态|日期|留存|产品|Upvotes|Impressions|Comments/i.test(p.name)) gotText = v;
+            });
+          }
+          if (!fTitle && gotText) fTitle = gotText;
+          var recoveredLink = !fUrl && gotUrl;
+          if (!fUrl && gotUrl) fUrl = gotUrl;
+          if (gotText || recoveredLink) recoveredRows.push({ row: fx + 1, cells: probe, title: fTitle, url: fUrl });
+          if (!fTitle && !fUrl) {
+            if (probe.length) skippedRows.push({ row: fx + 1, cells: probe });
+            continue;
+          }
+        }
         var fStatus = hCol.status >= 0
           ? statusOf(cell(sheet, fx, hCol.status)) : (fUrl ? 'published' : 'draft');
         var fDate = hCol.publishDate >= 0 ? toISODate(cell(sheet, fx, hCol.publishDate)) : null;
@@ -252,7 +285,9 @@
       }
       diagnostics = {
         mode: 'flat', sheet: wb.SheetNames[0], headerRow: flat.row + 1,
-        dataRows: records.length, dataStartRow: flat.row + 2, dataEndRow: lastRow + 1,
+        dataRows: records.length, dataRowCount: lastRow - flat.row,
+        dataStartRow: flat.row + 2, dataEndRow: lastRow + 1,
+        skippedRows: skippedRows, recoveredRows: recoveredRows,
         columns: colNames
       };
     }
