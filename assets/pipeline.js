@@ -15,12 +15,13 @@
 
   /* ---------------- constants ---------------- */
   var PRODUCTS = [
-    { id: 'hy4_ga',      name: 'Hy4 正式版', short: 'HY4',    color: '#2f6bff' },
-    { id: 'hy4_flash',   name: 'Hy4 Flash',  short: 'FLASH',  color: '#7c5cff' },
-    { id: 'workbuddy',   name: 'WorkBuddy',  short: 'WB',     color: '#0d9488' },
-    { id: 'ama',         name: 'AMA',        short: 'AMA',    color: '#e8912a' },
-    { id: 'ama_preheat', name: 'AMA 预热',   short: 'PRE',    color: '#db5b9c' },
-    { id: 'other',       name: '其他',       short: 'OTHER',  color: '#94a3b8' }
+    { id: 'hy4_ga',       name: 'Hy4 正式版',   short: 'HY4',    color: '#2f6bff' },
+    { id: 'hy4_flash',    name: 'Hy4 Flash',    short: 'FLASH',  color: '#7c5cff' },
+    { id: 'hy4_1_flash',  name: 'Hy4.1 Flash',  short: '4.1F',   color: '#65a30d' },
+    { id: 'workbuddy',    name: 'WorkBuddy',    short: 'WB',     color: '#0d9488' },
+    { id: 'ama',          name: 'AMA',          short: 'AMA',    color: '#e8912a' },
+    { id: 'ama_preheat',  name: 'AMA 预热',     short: 'PRE',    color: '#db5b9c' },
+    { id: 'other',        name: '其他',         short: 'OTHER',  color: '#94a3b8' }
   ];
   var PRODUCT_MAP = {};
   PRODUCTS.forEach(function (p) { PRODUCT_MAP[p.id] = p; });
@@ -41,6 +42,9 @@
     var s = str(raw).toLowerCase().replace(/[\s_\-]/g, '');
     if (s.indexOf('ama') >= 0 && /预热|preheat|warm/.test(s)) return 'ama_preheat';
     if (s.indexOf('ama') >= 0) return 'ama';
+    /* Hy4.1 Flash is a separate, not-yet-launched product: check it before the
+     * generic "flash" rule so it is never folded into Hy4 Flash. */
+    if (/hy4\.?1(?!\d)/.test(s)) return 'hy4_1_flash';
     if (s.indexOf('flash') >= 0) return 'hy4_flash';
     if (/workbuddy|work|buddy|^wb$/.test(s)) return 'workbuddy';
     if (/其他|other/.test(s)) return 'other';

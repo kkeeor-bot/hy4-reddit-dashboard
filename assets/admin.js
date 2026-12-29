@@ -55,8 +55,8 @@
 
   /* ---------- manual correction layer ---------- */
   var PRODUCT_OPTS = [
-    ['hy4_ga', 'Hy4 正式版'], ['hy4_flash', 'Hy4 Flash'], ['workbuddy', 'WorkBuddy'],
-    ['ama', 'AMA'], ['ama_preheat', 'AMA 预热'], ['other', '其他']
+    ['hy4_ga', 'Hy4 正式版'], ['hy4_flash', 'Hy4 Flash'], ['hy4_1_flash', 'Hy4.1 Flash'],
+    ['workbuddy', 'WorkBuddy'], ['ama', 'AMA'], ['ama_preheat', 'AMA 预热'], ['other', '其他']
   ];
   var STATUS_OPTS = [['published', '已发布'], ['in_review', '已审核'], ['draft', '草稿']];
   var RET_OPTS = [['retained', '已留存7天'], ['pending', '未满7天'], ['deleted', '已被删']];
