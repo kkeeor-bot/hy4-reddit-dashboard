@@ -176,7 +176,12 @@
           return loose;
         })(),
         status:   findCol(sheet, hr, maxC, function (s) { return /^进度$|状态/i.test(s); }),
-        url:      findCol(sheet, hr, maxC, function (s) { return /发布链接|^链接$|原帖链接/i.test(s); }),
+        /* url = the record's OWN link (a Post's published link / a Comment's
+         * own permalink). 「原帖链接」 is the parent post a comment replies to
+         * and belongs to `parent`: comment sheets carry both columns, so the
+         * parent link must never be mistaken for the comment's own link. */
+        url:      findCol(sheet, hr, maxC, function (s) { return /发布链接|^链接$|评论链接/i.test(s); }),
+        parent:   findCol(sheet, hr, maxC, function (s) { return /原帖链接/.test(s); }),
         sub:      findCol(sheet, hr, maxC, function (s) { return /subreddit/i.test(s); }),
         reviewDate:  findCol(sheet, hr, maxC, function (s) { return /审核日期|送审日期/i.test(s); }),
         publishDate: findCol(sheet, hr, maxC, function (s) { return /发布时间|发布日期/i.test(s); }),
@@ -213,7 +218,7 @@
       var hCol = flat.h;
       var flatIsComment = /评论具体内容/.test(str(cell(sheet, flat.row, hCol.title)));
       var colNames = {};
-      ['product', 'title', 'status', 'url', 'sub', 'publishDate', 'reviewDate',
+      ['product', 'title', 'status', 'url', 'parent', 'sub', 'publishDate', 'reviewDate',
         'upvotes', 'comments', 'impressions', 'retention'].forEach(function (k) {
         if (hCol[k] >= 0) colNames[k] = str(cell(sheet, flat.row, hCol[k]))
           .replace(/[\r\n\t]+/g, ' ').trim();
@@ -235,7 +240,13 @@
         var fProd = fProdRaw || lastProd;
         var fTitle = str(cell(sheet, fx, hCol.title));
         var fUrl = hCol.url >= 0 ? safeUrl(cell(sheet, fx, hCol.url)) : '';
-        if (!fTitle || !fUrl) {
+        var fParentUrl = hCol.parent >= 0 ? safeUrl(cell(sheet, fx, hCol.parent)) : '';
+        /* A comment row may legitimately have no own link (draft, or a deleted
+         * comment whose link is gone) while its 「原帖链接」 column still carries
+         * the parent post. Only rows missing their text, or rows with no link
+         * at all and no parent column to rely on, need whole-row recovery. */
+        var missingOwn = !fUrl && hCol.parent < 0;
+        if (!fTitle || missingOwn) {
           /* A row whose 标题 / 链接 column is empty used to vanish silently (or
            * lose its body). Report such rows and try to recover from other cells
            * (content typed into a different column / merged header). */
@@ -251,10 +262,10 @@
             });
           }
           if (!fTitle && gotText) fTitle = gotText;
-          var recoveredLink = !fUrl && gotUrl;
-          if (!fUrl && gotUrl) fUrl = gotUrl;
+          var recoveredLink = missingOwn && gotUrl;
+          if (missingOwn && gotUrl) fUrl = gotUrl;
           if (gotText || recoveredLink) recoveredRows.push({ row: fx + 1, cells: probe, title: fTitle, url: fUrl });
-          if (!fTitle && !fUrl) {
+          if (!fTitle && !fUrl && !fParentUrl) {
             if (probe.length) skippedRows.push({ row: fx + 1, cells: probe });
             continue;
           }
@@ -271,11 +282,15 @@
           id: (flatIsComment ? 'C' : 'P') + String(++seq).padStart(4, '0'),
           contentType: flatIsComment ? 'comment' : 'post',
           productId: productId(fProd), productRaw: fProd,
-          title: fTitle || fUrl, body: flatIsComment ? (fTitle || fUrl) : '',
+          title: fTitle || fUrl || fParentUrl, body: flatIsComment ? (fTitle || fUrl || fParentUrl) : '',
           subreddit: fSub,
           status: fStatus,
           reviewDate: null, publishDate: fStatus === 'published' ? fDate : null,
-          urls: { content: fUrl, parent: '', comment: flatIsComment ? fUrl : '' },
+          urls: {
+            content: fUrl,
+            parent: flatIsComment ? fParentUrl : '',
+            comment: flatIsComment ? fUrl : ''
+          },
           metrics: {
             upvotes: fv('upvotes'), commentsReceived: fv('comments'), impressions: fv('impressions')
           },
@@ -337,8 +352,10 @@
       var cPubCol = cH.publishDate >= 0 ? cH.publishDate : 11;
       var review = toISODate(cell(sheet, r2, cReviewCol));
       var pub = toISODate(cell(sheet, r2, cPubCol)) || review;
-      var parentUrl = safeUrl(cell(sheet, r2, pick(commentsHeader, cH, 'url', 8)));
-      var ownUrl = findCol(sheet, commentsHeader, maxC, function (s) { return /^链接$/.test(s); });
+      /* 「原帖链接」 column is the parent post; the comment's own link lives in
+       * a separate 「链接」 column when the sheet has one (fallback col 8). */
+      var parentUrl = safeUrl(cell(sheet, r2, cH.parent >= 0 ? cH.parent : 8));
+      var ownUrl = cH.url >= 0 ? cH.url : findCol(sheet, commentsHeader, maxC, function (s) { return /^链接$/.test(s); });
       records.push({
         id: 'C' + String(++seq).padStart(4, '0'),
         contentType: 'comment',
